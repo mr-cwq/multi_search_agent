@@ -10,6 +10,11 @@ export * from "./observability/metrics.js";
 export * from "./observability/build-info.js";
 export * from "./contracts/errors.js";
 export * from "./contracts/parse.js";
+export * from "./contracts/config.js";
+export * from "./adapters/config/load-config.js";
+export * from "./adapters/config/read-config-file.js";
+export * from "./adapters/logging/redact.js";
+export * from "./adapters/logging/logger.js";
 export * from "./contracts/run.js";
 export * from "./contracts/evidence.js";
 
