@@ -24,9 +24,17 @@ _Avoid_: Stage, Node, Phase
 一次完整的"检索 → 抓取 → 抽取"循环；Run 包含一到多轮，第二轮由证据是否充足触发。
 _Avoid_: Iteration, Loop, Pass
 
+**Query Rewrite**:
+把一个研究问题展开成若干子查询的一步确定性变换，产出用于检索的查询串；它本身不是证据。
+_Avoid_: Expansion, Paraphrase, Reformulation
+
 **Degrade**:
 触及 Budget 上限时的确定性收缩策略，表现为减少轮次或检索源，而不是中断 Run。
 _Avoid_: Fallback, Throttle, Kill switch
+
+**Fetch Skip**:
+一条被策略拒绝、根本没有抓取的 URL（SSRF、robots、体积超限），带原因保留下来；它不使 Run 失败。
+_Avoid_: Error, Drop, Ignore, Failure
 
 ## 执行角色
 
@@ -47,6 +55,14 @@ _Avoid_: Search engine, Provider, Datasource
 **Evidence**:
 从某个 Source 结果中抽取出的可寻址片段，带来源 URL 与片段位置，可被独立复核。
 _Avoid_: Snippet, Chunk, Passage, Document
+
+**Search Hit**:
+Source 按查询返回的一条候选结果（URL、标题、摘要、可解析的发布时间），尚未抓取，因此还不是 Evidence。
+_Avoid_: Result, Link, Item, SearchResult
+
+**Document**:
+一次抓取得到的页面正文（规范化文本）。Evidence 的 quote 与 offset 锚定在它上面，所以它被读回时不必重抓页面。
+_Avoid_: Page, HTML, Content, Body
 
 **Claim**:
 报告中的一条断言，是对研究问题的一个可判断真假的表述。
