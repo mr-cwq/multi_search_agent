@@ -1,0 +1,15 @@
+{
+  "name": "@msa/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "dependencies": {
+    "@msa/core": "workspace:*",
+    "fastify": "^5.12.10"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js"
+  }
+}
