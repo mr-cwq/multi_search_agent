@@ -2,23 +2,17 @@ import { checkAddresses, checkTargetUrl, classifyAddress } from "../domain/addre
 import type { AppError } from "../domain/errors.js";
 import { ok } from "../domain/result.js";
 import type { Result } from "../domain/result.js";
+import type { FetchTarget } from "../ports/fetch.js";
 import type { Resolver } from "../ports/resolver.js";
 
 /**
- * One fetch, narrowed to something the adapter is allowed to dial: the scheme
- * and port were checked, and `addresses` is the list the socket must connect to.
+ * Narrows a URL to a `FetchTarget`: what the adapter is allowed to dial, with
+ * the list of addresses the socket must land on.
  *
  * The list is returned rather than recomputed later on purpose. Asking the
  * resolver again at connect time is how a name that answers "public" for the
  * check and "127.0.0.1" for the connection gets in; one question, one answer.
  */
-export interface FetchTarget {
-  readonly url: string;
-  readonly scheme: "http" | "https";
-  readonly host: string;
-  readonly port: number;
-  readonly addresses: readonly string[];
-}
 
 export async function resolveTarget(
   resolver: Resolver,

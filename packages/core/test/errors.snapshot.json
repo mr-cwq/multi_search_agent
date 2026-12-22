@@ -2,6 +2,7 @@
   "E_BUDGET_EXCEEDED": { "category": "budget", "retryable": false, "httpStatus": 402, "exitCode": 3 },
   "E_CANCELLED": { "category": "cancel", "retryable": false, "httpStatus": 499, "exitCode": 4 },
   "E_FETCH_BLOCKED": { "category": "policy", "retryable": false, "httpStatus": 403, "exitCode": 5 },
+  "E_FETCH_FAILED": { "category": "transport", "retryable": true, "httpStatus": 502, "exitCode": 1 },
   "E_FETCH_TIMEOUT": { "category": "transport", "retryable": true, "httpStatus": 504, "exitCode": 1 },
   "E_FETCH_TOO_LARGE": { "category": "policy", "retryable": false, "httpStatus": 413, "exitCode": 5 },
   "E_INPUT_INVALID": { "category": "input", "retryable": false, "httpStatus": 400, "exitCode": 2 },

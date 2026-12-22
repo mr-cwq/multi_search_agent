@@ -25,6 +25,10 @@ export const ERROR_REGISTRY: Readonly<Record<AppErrorCode, ErrorFacet>> = {
   E_FETCH_TIMEOUT: { category: "transport", retryable: true, httpStatus: 504, exitCode: 1 },
   E_FETCH_TOO_LARGE: { category: "policy", retryable: false, httpStatus: 413, exitCode: 5 },
   E_FETCH_BLOCKED: { category: "policy", retryable: false, httpStatus: 403, exitCode: 5 },
+  // A page that could not be had: connection reset, a 5xx, a redirect loop. It
+  // is retryable because the next attempt may well work, and it is not policy
+  // because nothing about the URL is refused.
+  E_FETCH_FAILED: { category: "transport", retryable: true, httpStatus: 502, exitCode: 1 },
   E_BUDGET_EXCEEDED: { category: "budget", retryable: false, httpStatus: 402, exitCode: 3 },
   E_CANCELLED: { category: "cancel", retryable: false, httpStatus: 499, exitCode: 4 },
   E_STORE_SCHEMA_TOO_NEW: { category: "internal", retryable: false, httpStatus: 500, exitCode: 1 },
