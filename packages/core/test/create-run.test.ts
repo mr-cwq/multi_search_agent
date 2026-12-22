@@ -5,7 +5,7 @@ import { describe, it } from "vitest";
 import { createRun } from "../src/application/create-run.js";
 import { createMemoryRunStore } from "../src/adapters/memory/run-store.js";
 import { inspectRun } from "../src/application/inspect-run.js";
-import type { RunStore } from "../src/application/run-store.js";
+import type { RunStore } from "../src/ports/run-store.js";
 
 const AT = 1766400000000;
 

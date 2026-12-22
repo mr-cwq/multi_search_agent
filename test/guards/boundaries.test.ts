@@ -55,6 +55,12 @@ const ILLEGAL_IMPORTS = [
     layer: "application",
     source: 'import { readConfigFile } from "../adapters/config/read-config-file.js";\n\nexport const probe = readConfigFile;\n',
   },
+  {
+    // Ports sit below the use cases; reaching up to one is the same mistake as
+    // reaching up from any other layer, and tsc -b would refuse it too.
+    layer: "ports",
+    source: 'import { createRun } from "../application/create-run.js";\n\nexport const probe = createRun;\n',
+  },
 ] as const;
 
 describe("layer boundaries are enforced by lint", () => {

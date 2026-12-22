@@ -3,6 +3,7 @@
   "references": [
     { "path": "./domain.tsconfig.json" },
     { "path": "./contracts.tsconfig.json" },
+    { "path": "./ports.tsconfig.json" },
     { "path": "./application.tsconfig.json" },
     { "path": "./observability.tsconfig.json" },
     { "path": "./adapters.tsconfig.json" },

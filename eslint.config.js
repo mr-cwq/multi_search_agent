@@ -18,7 +18,9 @@ const LAYERS = [
   },
   {
     layer: "application",
-    forbiddenLayers: ["ports", "adapters", "pipeline", "observability"],
+    // Ports sit below the use cases: an adapter is what varies, so the case
+    // names the interface it needs and the wiring happens outside.
+    forbiddenLayers: ["adapters", "pipeline", "observability"],
     allowedPackages: [],
   },
   {
@@ -28,7 +30,7 @@ const LAYERS = [
   },
   {
     layer: "ports",
-    forbiddenLayers: ["adapters", "pipeline"],
+    forbiddenLayers: ["application", "adapters", "pipeline", "observability"],
     allowedPackages: [],
   },
   {

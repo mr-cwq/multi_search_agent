@@ -4,7 +4,7 @@ export * from "./domain/status.js";
 export * from "./domain/run.js";
 export * from "./domain/evidence.js";
 export * from "./domain/run-event.js";
-export * from "./application/run-store.js";
+export * from "./ports/run-store.js";
 export * from "./application/create-run.js";
 export * from "./application/inspect-run.js";
 export * from "./adapters/ids/run-id.js";

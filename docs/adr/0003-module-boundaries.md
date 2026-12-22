@@ -1,8 +1,8 @@
 # 模块边界：六层单向依赖，四道检查点
 
-`packages/core` 内部按依赖方向切成六层，箭头只许向下：`domain ← contracts ← application ← ports ← adapters / pipeline`。另有一个横切的 `observability`（指标、构建信息），只许依赖 `domain` 与 `contracts`，供 `adapters` 与 `pipeline` 使用。0.1.0 里 `ports` 与 `pipeline` 目录尚未出现，规则与 ADR 先把它们定下来，等 #13/#14 建出来即生效。
+`packages/core` 内部按依赖方向切成六层，箭头只许向下：`domain ← contracts ← ports ← application ← adapters / pipeline`。另有一个横切的 `observability`（指标、构建信息），只许依赖 `domain` 与 `contracts`，供 `adapters` 与 `pipeline` 使用。`ports` 已在 S1-01 建出（见 Amendment）；`pipeline` 目录仍未出现，留给 S2 的 Step 实现。
 
-`domain` 是纯 TypeScript：零 npm 依赖，不读时钟、不读文件、不读环境变量，失败一律返回 `Result<T, AppError>`。`contracts` 是唯一允许依赖 `zod` 的层，负责 `unknown → 领域类型`。`application` 只依赖 `domain` 与 `contracts`，同样不 throw。`ports` 放外部能力的接口。`adapters` 是唯一允许碰 `zod`、`pino`、`jsonc-parser` 与 `node:*` 的层，`fastify` 只在 `apps/api`。
+`domain` 是纯 TypeScript：零 npm 依赖，不读时钟、不读文件、不读环境变量，失败一律返回 `Result<T, AppError>`。`contracts` 是唯一允许依赖 `zod` 的层，负责 `unknown → 领域类型`。`ports` 放外部能力的接口，只依赖 `domain` 与 `contracts`。`application` 依赖 `domain`、`contracts` 与 `ports`，同样不 throw。`adapters` 是唯一允许碰 `zod`、`pino`、`jsonc-parser` 与 `node:*` 的层，`fastify` 只在 `apps/api`。
 
 ## Considered Options
 
@@ -20,3 +20,11 @@
 4. **CI 负向夹具**：`test/guards/boundaries.test.ts` 真往层目录里写越界文件，然后真跑 `eslint` 与 `tsc -b`，断言两者都非 0；另有一条"合法的向下导入必须通过"正向对照，防止规则把正常代码也拦了。把任何一道规则删掉，这个 guard 立刻红。
 
 代价：`pnpm build` 从单工程变成图构建，第一次构建多几百毫秒；`dist` 里多出六个 `.tsbuildinfo`；新增一层时必须同时补一个 `<layer>.tsconfig.json` 和 `LAYERS` 表里的一行，漏掉就会被 guard 抓住。
+
+## Amendment 2026-12-22（S1-01）：`ports` 移到 `application` 之下
+
+本 ADR 原先写的是 `domain ← contracts ← application ← ports ← adapters`，让 `ports` 位于 `application` 之上。S1-01 落地时这条箭头装不进去：`RunStore` 一旦搬进 `ports/`，`application/create-run.ts` 就要 `import type { RunStore } from "../ports/run-store.js"` —— 而按原箭头那是向上导入，`tsc -b` 直接报 `TS6307`，用例连自己调用的接口都写不出来。
+
+这不是实现困难，是箭头方向错了。端口存在的理由是「用例需要一个能力，但不知道谁来提供」，所以依赖必须从用例指向接口：`domain ← contracts ← ports ← application ← adapters / pipeline`。改动落在三处，互相独立校验：`packages/core/ports.tsconfig.json` 只引用 `domain` 与 `contracts`；`LAYERS` 表里 `application` 不再禁 `ports`、`ports` 改为禁 `application`；`test/guards/boundaries.test.ts` 的负向夹具新增「`ports` 向上导入 `application` 必须红」，正向对照仍是 `adapters` 导入 `domain`。
+
+`pipeline` 未受影响，它仍在 `adapters` 之上，等 S2 建目录。

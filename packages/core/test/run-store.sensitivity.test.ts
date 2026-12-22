@@ -7,7 +7,7 @@ import { ok } from "../src/domain/result.js";
 import type { AppError } from "../src/domain/errors.js";
 import type { Result } from "../src/domain/result.js";
 import type { RunEvent } from "../src/domain/run-event.js";
-import type { RunStore } from "../src/application/run-store.js";
+import type { RunStore } from "../src/ports/run-store.js";
 
 import {
   RUN_STORE_CONTRACT_CASES,

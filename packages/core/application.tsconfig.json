@@ -9,6 +9,7 @@
   "include": ["src/application/**/*.ts"],
   "references": [
     { "path": "./domain.tsconfig.json" },
-    { "path": "./contracts.tsconfig.json" }
+    { "path": "./contracts.tsconfig.json" },
+    { "path": "./ports.tsconfig.json" }
   ]
 }

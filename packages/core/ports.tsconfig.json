@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src/ports",
+    "outDir": "dist/ports",
+    "tsBuildInfoFile": "dist/ports/.tsbuildinfo"
+  },
+  "include": ["src/ports/**/*.ts"],
+  "references": [
+    { "path": "./domain.tsconfig.json" },
+    { "path": "./contracts.tsconfig.json" }
+  ]
+}

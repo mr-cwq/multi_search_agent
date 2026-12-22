@@ -7,7 +7,7 @@ import type { Result } from "../../src/domain/result.js";
 import type { Run, Step } from "../../src/domain/run.js";
 import type { RunEventDraft, RunSnapshot } from "../../src/domain/run-event.js";
 import type { RunStatus, StepStatus } from "../../src/domain/status.js";
-import type { RunStore } from "../../src/application/run-store.js";
+import type { RunStore } from "../../src/ports/run-store.js";
 
 /**
  * The RunStore contract, as data rather than as one adapter's test file. The

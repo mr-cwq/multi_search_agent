@@ -4,7 +4,7 @@ import type { Result } from "../domain/result.js";
 import type { Run, Step } from "../domain/run.js";
 import type { RunEvent } from "../domain/run-event.js";
 
-import type { RunStore } from "./run-store.js";
+import type { RunStore } from "../ports/run-store.js";
 
 /**
  * Everything one run knows about itself. Deliberately the run, its steps and

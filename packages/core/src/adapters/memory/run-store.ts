@@ -4,7 +4,7 @@ import type { RunEvent, RunEventDraft, RunSnapshot } from "../../domain/run-even
 import { err, ok } from "../../domain/result.js";
 import type { Result } from "../../domain/result.js";
 import type { Run } from "../../domain/run.js";
-import type { RunStore } from "../../application/run-store.js";
+import type { RunStore } from "../../ports/run-store.js";
 
 import { deepFreeze } from "../shared/deep-freeze.js";
 import { sameValue } from "../shared/same-value.js";
@@ -34,7 +34,7 @@ function cloneState(state: Map<string, RunState>): Map<string, RunState> {
 }
 
 /**
- * The reference adapter: the contract in `application/run-store.ts`, kept in
+ * The reference adapter: the contract in `ports/run-store.ts`, kept in
  * process memory. It is the adapter every other adapter is measured against, so
  * its validation is deliberately the shared one — `projectEvent` decides what a
  * log means, and this file only decides where the bytes live.

@@ -5,7 +5,7 @@ import type { Result } from "../domain/result.js";
 import type { Run } from "../domain/run.js";
 import type { RunSnapshot } from "../domain/run-event.js";
 
-import type { RunStore } from "./run-store.js";
+import type { RunStore } from "../ports/run-store.js";
 
 /** `maxRounds` is capped at 5 by the `Run` contract; this is the default depth. */
 export const DEFAULT_MAX_ROUNDS = 3;

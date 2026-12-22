@@ -7,7 +7,7 @@ import { err, ok } from "../../domain/result.js";
 import type { Result } from "../../domain/result.js";
 import type { Run, Step } from "../../domain/run.js";
 import type { RunStatus, StepStatus } from "../../domain/status.js";
-import type { RunStore } from "../../application/run-store.js";
+import type { RunStore } from "../../ports/run-store.js";
 
 import { creationEventId } from "../shared/creation-event-id.js";
 import { deepFreeze } from "../shared/deep-freeze.js";
