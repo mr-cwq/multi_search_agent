@@ -27,7 +27,7 @@ const ALLOWED: Record<string, string[]> = {
   "package.json": ["@types/node", "eslint", "typescript", "typescript-eslint", "vitest"],
   "apps/api/package.json": ["@msa/core", "fastify"],
   "apps/cli/package.json": ["@msa/core"],
-  "packages/core/package.json": [],
+  "packages/core/package.json": ["zod"],
 };
 
 describe("package contract", () => {

@@ -1,0 +1,49 @@
+import type { AppErrorCategory, AppErrorCode } from "../domain/errors.js";
+
+export interface ErrorFacet {
+  readonly category: AppErrorCategory;
+  readonly retryable: boolean;
+  readonly httpStatus: number;
+  readonly exitCode: number;
+}
+
+/**
+ * One row per code. `httpStatus` and `exitCode` are numbers the *outside*
+ * world sees, which is why they live here and not in the domain.
+ *
+ * Exit codes: 0 ok · 1 internal/unknown · 2 input · 3 budget · 4 cancelled · 5 policy.
+ */
+export const ERROR_REGISTRY: Readonly<Record<AppErrorCode, ErrorFacet>> = {
+  E_INPUT_INVALID: { category: "input", retryable: false, httpStatus: 400, exitCode: 2 },
+  E_INPUT_INVALID_OPTION: { category: "input", retryable: false, httpStatus: 400, exitCode: 2 },
+  E_INPUT_INVALID_VALUE: { category: "input", retryable: false, httpStatus: 400, exitCode: 2 },
+  E_LLM_TIMEOUT: { category: "transport", retryable: true, httpStatus: 504, exitCode: 1 },
+  E_LLM_RATE_LIMIT: { category: "transport", retryable: true, httpStatus: 429, exitCode: 1 },
+  E_LLM_SCHEMA: { category: "semantic", retryable: true, httpStatus: 502, exitCode: 1 },
+  E_SEARCH_TIMEOUT: { category: "transport", retryable: true, httpStatus: 504, exitCode: 1 },
+  E_SEARCH_QUOTA: { category: "transport", retryable: true, httpStatus: 429, exitCode: 1 },
+  E_FETCH_TIMEOUT: { category: "transport", retryable: true, httpStatus: 504, exitCode: 1 },
+  E_FETCH_TOO_LARGE: { category: "policy", retryable: false, httpStatus: 413, exitCode: 5 },
+  E_FETCH_BLOCKED: { category: "policy", retryable: false, httpStatus: 403, exitCode: 5 },
+  E_BUDGET_EXCEEDED: { category: "budget", retryable: false, httpStatus: 402, exitCode: 3 },
+  E_CANCELLED: { category: "cancel", retryable: false, httpStatus: 499, exitCode: 4 },
+  E_STORE_SCHEMA_TOO_NEW: { category: "internal", retryable: false, httpStatus: 500, exitCode: 1 },
+  E_STORE_BUSY: { category: "transport", retryable: true, httpStatus: 503, exitCode: 1 },
+  E_INTERNAL: { category: "internal", retryable: false, httpStatus: 500, exitCode: 1 },
+};
+
+export function categoryOf(code: AppErrorCode): AppErrorCategory {
+  return ERROR_REGISTRY[code].category;
+}
+
+export function exitCodeFor(code: AppErrorCode): number {
+  return ERROR_REGISTRY[code].exitCode;
+}
+
+export function httpStatusFor(code: AppErrorCode): number {
+  return ERROR_REGISTRY[code].httpStatus;
+}
+
+export function isRetryable(code: AppErrorCode): boolean {
+  return ERROR_REGISTRY[code].retryable;
+}
