@@ -9,6 +9,10 @@
   "dependencies": {
     "@msa/core": "workspace:*"
   },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "better-sqlite3": "^13.2.0"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.build.json"
   }

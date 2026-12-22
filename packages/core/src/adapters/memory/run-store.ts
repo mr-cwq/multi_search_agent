@@ -6,7 +6,9 @@ import type { Result } from "../../domain/result.js";
 import type { Run } from "../../domain/run.js";
 import type { RunStore } from "../../application/run-store.js";
 
-import { deepFreeze } from "./deep-freeze.js";
+import { deepFreeze } from "../shared/deep-freeze.js";
+import { sameValue } from "../shared/same-value.js";
+import { creationEventId } from "../shared/creation-event-id.js";
 
 interface RunState {
   /** Frozen: what `getRun` hands out. */
@@ -15,41 +17,6 @@ interface RunState {
   events: RunEvent[];
   /** `eventId` -> the event that key produced, for idempotent replays. */
   seen: Map<string, RunEvent>;
-}
-
-/** Derived rather than random, so a rebuilt log (SQLite replay) has the same key. */
-function creationEventId(runId: string): string {
-  return `${runId}:run.created`;
-}
-
-/**
- * Structural equality on plain data, used only to tell "the same draft again"
- * apart from "a different draft reusing an event id".
- */
-function sameValue(left: unknown, right: unknown): boolean {
-  if (left === right) {
-    return true;
-  }
-
-  if (Array.isArray(left) || Array.isArray(right)) {
-    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
-      return false;
-    }
-
-    return left.every((item, index) => sameValue(item, right[index]));
-  }
-
-  if (typeof left !== "object" || left === null || typeof right !== "object" || right === null) {
-    return false;
-  }
-
-  const leftEntries = Object.entries(left as Record<string, unknown>);
-  const rightEntries = Object.entries(right as Record<string, unknown>);
-  if (leftEntries.length !== rightEntries.length) {
-    return false;
-  }
-
-  return leftEntries.every(([key, value]) => sameValue(value, (right as Record<string, unknown>)[key]));
 }
 
 /** The creation event is the run's first fact; without it there is no run. */

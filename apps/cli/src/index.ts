@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { join, resolve } from "node:path";
 
 import {
   APP_NAME,
@@ -7,11 +8,13 @@ import {
   exitCodeFor,
   loadConfig,
   maskSecrets,
+  migrateDatabase,
   readConfigFile,
 } from "@msa/core";
-import type { AppError, AppErrorCode } from "@msa/core";
+import type { AppError, AppErrorCode, Config, Result } from "@msa/core";
 
 const DEFAULT_CONFIG_PATH = "msa.config.json";
+const DATABASE_FILE_NAME = "msa.sqlite";
 
 const USAGE = [
   "usage: msa <command> [options]",
@@ -20,11 +23,13 @@ const USAGE = [
   "",
   "commands:",
   "  config show            print the effective configuration",
+  "  db migrate             create or upgrade the run database",
   "",
   "options:",
   "  -h, --help             show this help",
   "  -v, --version          print the version",
   "  --config <path>        config file to read (default: msa.config.json)",
+  "  --db <path>            database file (default: <data-dir>/msa.sqlite)",
   "  --base-url <url>       LLM endpoint",
   "  --model <name>         model id",
   "  --log-level <level>    debug | info | warn | error",
@@ -52,6 +57,7 @@ function parseCli(argv: readonly string[]) {
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
       config: { type: "string" },
+      db: { type: "string" },
       "base-url": { type: "string" },
       model: { type: "string" },
       "log-level": { type: "string" },
@@ -93,19 +99,63 @@ function stringFlags(values: Values): Record<string, string> {
   return flags;
 }
 
-async function showConfig(values: Values): Promise<number> {
+/**
+ * The configuration every command shares: the file (when asked for), the
+ * environment, then the flags. `config show` prints it; `db migrate` uses its
+ * `dataDir` to find the database.
+ */
+async function effectiveConfig(values: Values): Promise<Result<Config, AppError>> {
   const named = typeof values["config"] === "string" ? values["config"] : undefined;
   const file = await readConfigFile(named ?? DEFAULT_CONFIG_PATH, { required: named !== undefined });
   if (!file.ok) {
-    return report(file.error);
+    return file;
   }
 
-  const loaded = loadConfig({ flags: stringFlags(values), env: process.env, file: file.value });
+  return loadConfig({ flags: stringFlags(values), env: process.env, file: file.value });
+}
+
+async function showConfig(values: Values): Promise<number> {
+  const loaded = await effectiveConfig(values);
   if (!loaded.ok) {
     return report(loaded.error);
   }
 
   process.stdout.write(`${JSON.stringify(maskSecrets(loaded.value), null, 2)}\n`);
+
+  return 0;
+}
+
+/**
+ * Creating and upgrading the database is a command, not a side effect of
+ * starting up: a schema change should be something an operator runs and can
+ * read the result of, and a refused migration should be visible on stderr with
+ * a non-zero exit instead of surfacing as a runtime failure later.
+ */
+async function migrateDb(values: Values): Promise<number> {
+  const loaded = await effectiveConfig(values);
+  if (!loaded.ok) {
+    return report(loaded.error);
+  }
+
+  const path =
+    typeof values["db"] === "string" ? resolve(values["db"]) : resolve(join(loaded.value.dataDir, DATABASE_FILE_NAME));
+
+  const reportOfMigration = migrateDatabase(path);
+  if (!reportOfMigration.ok) {
+    return report(reportOfMigration.error);
+  }
+
+  const { applied, version } = reportOfMigration.value;
+  if (applied.length === 0) {
+    process.stdout.write(`database ${path} up to date at schema ${String(version)}\n`);
+
+    return 0;
+  }
+
+  for (const name of applied) {
+    process.stdout.write(`applied ${name}\n`);
+  }
+  process.stdout.write(`database ${path} at schema ${String(version)}\n`);
 
   return 0;
 }
@@ -139,6 +189,10 @@ async function main(argv: readonly string[]): Promise<number> {
   const command = positionals.join(" ");
   if (command === "config show") {
     return showConfig(values);
+  }
+
+  if (command === "db migrate") {
+    return migrateDb(values);
   }
 
   return report(appError("E_INPUT_INVALID", `unknown command "${command}"`));

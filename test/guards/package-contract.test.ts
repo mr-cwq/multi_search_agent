@@ -26,8 +26,8 @@ function dependencyNames(manifest: Manifest): string[] {
 const ALLOWED: Record<string, string[]> = {
   "package.json": ["@types/node", "eslint", "typescript", "typescript-eslint", "vitest"],
   "apps/api/package.json": ["@msa/core", "fastify"],
-  "apps/cli/package.json": ["@msa/core"],
-  "packages/core/package.json": ["jsonc-parser", "pino", "zod"],
+  "apps/cli/package.json": ["@msa/core", "@types/better-sqlite3", "better-sqlite3"],
+  "packages/core/package.json": ["@types/better-sqlite3", "better-sqlite3", "jsonc-parser", "pino", "zod"],
 };
 
 describe("package contract", () => {

@@ -79,6 +79,18 @@ describe("layer boundaries are enforced by lint", () => {
 
     expect(outcome.code, outcome.output).toBe(0);
   }, SPAWN_TIMEOUT_MS);
+
+  it("keeps the database driver out of the layers that may not use packages", () => {
+    const outcome = withProbe(
+      "domain",
+      'import Database from "better-sqlite3";\n\nexport const probe = Database;\n',
+      () => runPnpm(["exec", "eslint", join("packages", "core", "src", "domain", PROBE_FILE)]),
+    );
+
+    expect(outcome.code, outcome.output).not.toBe(0);
+    expect(outcome.output).toContain("no-restricted-imports");
+    expect(outcome.output).toContain("better-sqlite3");
+  }, SPAWN_TIMEOUT_MS);
 });
 
 describe("layer boundaries are enforced by project references", () => {

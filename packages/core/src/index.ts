@@ -6,6 +6,8 @@ export * from "./domain/evidence.js";
 export * from "./domain/run-event.js";
 export * from "./application/run-store.js";
 export * from "./adapters/memory/run-store.js";
+export * from "./adapters/sqlite/migrations.js";
+export * from "./adapters/sqlite/run-store.js";
 export * from "./observability/metrics.js";
 export * from "./observability/build-info.js";
 export * from "./contracts/errors.js";
