@@ -24,7 +24,7 @@ function dependencyNames(manifest: Manifest): string[] {
 // The dependency whitelist is deliberately hard-coded. Adding a package means
 // editing this list, which is the point: dependencies are a reviewed decision.
 const ALLOWED: Record<string, string[]> = {
-  "package.json": ["@types/node", "eslint", "typescript", "typescript-eslint", "vitest"],
+  "package.json": ["@types/node", "@vitest/coverage-v8", "eslint", "typescript", "typescript-eslint", "vitest"],
   "apps/api/package.json": ["@msa/core", "fastify"],
   "apps/cli/package.json": ["@msa/core", "@types/better-sqlite3", "better-sqlite3"],
   "packages/core/package.json": ["@types/better-sqlite3", "better-sqlite3", "jsonc-parser", "pino", "zod"],

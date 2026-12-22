@@ -18,8 +18,10 @@ Single-context: one `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/a
 - `pnpm build` — `pnpm -r` in topological order. Apps run `tsc -p tsconfig.build.json`; `packages/core` runs `tsc -b tsconfig.build.json`, a project-reference graph with one composite project per layer (`packages/core/<layer>.tsconfig.json`), so a layer importing upward fails the build with `TS6307`. Packages resolve `@msa/core` through its `exports` to `packages/core/dist`.
 - `pnpm typecheck` — one root `tsconfig.json` whose `paths` point at `src`, so it works without a prior build. It checks types but not layer direction; the build does.
 - `pnpm lint` — ESLint flat config with type-aware rules via `projectService`, plus the per-layer `no-restricted-imports` rules that encode docs/adr/0003.
-- `pnpm test` — behaviour tests. Run `pnpm build` first: the CLI test spawns `apps/cli/dist/index.js`.
+- `pnpm test` — behaviour tests. Run `pnpm build` first: the CLI test spawns `apps/cli/dist/index.js`. Without `--coverage`, so a single-file run is usable (`pnpm exec vitest run <file>`).
+- `pnpm test:coverage` — the same suite with coverage thresholds from `vitest.config.ts` (only `packages/core` is instrumented; the CLI and API run as spawned processes, which an in-process provider cannot see).
 - `pnpm negative` — guard suite: strictness fixture, package contract and dependency whitelist, no-throw scan, and the boundary probes that actually run `eslint` and `tsc -b` on a deliberately illegal import. Needs a prior `pnpm build` for the deep-import check.
+- `pnpm gate:s0` — the stage exit gate and the only definition of it: lint → typecheck → build → test:coverage → negative → audit, declared in `scripts/gate-steps.json`. CI runs exactly this (one `gate` job, ubuntu + windows) and does not re-list the steps; `test/guards/gate.test.ts` fails if the steps file, the package scripts and the workflow drift apart. `build` precedes the suites because they spawn the built CLI.
 - `pnpm audit` — production dependencies only.
 
 ## Data

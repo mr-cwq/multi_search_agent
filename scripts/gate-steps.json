@@ -1,0 +1,35 @@
+{
+  "gate": "gate:s0",
+  "steps": [
+    {
+      "name": "lint",
+      "run": "pnpm lint",
+      "why": "style, plus the per-layer import rules ADR-0003 encodes"
+    },
+    {
+      "name": "typecheck",
+      "run": "pnpm typecheck",
+      "why": "types from source, without needing a prior build"
+    },
+    {
+      "name": "build",
+      "run": "pnpm build",
+      "why": "the project-reference graph catches upward imports the typecheck cannot"
+    },
+    {
+      "name": "test",
+      "run": "pnpm test:coverage",
+      "why": "behaviour tests, and the coverage thresholds that fail when a rule stops being exercised"
+    },
+    {
+      "name": "negative",
+      "run": "pnpm negative",
+      "why": "the guards that prove each rule can actually fail"
+    },
+    {
+      "name": "audit",
+      "run": "pnpm audit",
+      "why": "known vulnerabilities in production dependencies"
+    }
+  ]
+}
