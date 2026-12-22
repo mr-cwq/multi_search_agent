@@ -41,6 +41,9 @@ async function createHarness(): Promise<FetchHarness> {
 describeFetchContract("local node:http site", createHarness);
 
 describe("the site's own work", () => {
+  // Twenty seconds, the same budget the contract suite gives this page: pushing
+  // 48 MB through a socket while the rest of the suite runs on a shared CI
+  // machine is slow, and the asserts are about bytes, not about the clock.
   it("is cut off well before the page would have been 48 MB", async () => {
     const site = await startFixtureSite();
     const port = createHttpFetchPort();
@@ -60,7 +63,7 @@ describe("the site's own work", () => {
     } finally {
       await site.close();
     }
-  });
+  }, 20_000);
 
   it("is released when the reader stops, instead of being left talking", async () => {
     const site = await startFixtureSite();
