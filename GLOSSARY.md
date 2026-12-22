@@ -1,0 +1,75 @@
+# Multi Search Agent
+
+一次研究任务从提问到带引用报告的领域语言。工程阶段与流水线节点在此严格区分，避免同一个词承担两种含义。
+
+## 任务与流程
+
+**Run**:
+一次完整的研究任务，从收到提问到产出报告为止，是成本、耗时、状态与失败的最小归属单位。
+_Avoid_: Job, Task, Query, Session
+
+**Stage**:
+版本内的一个工程阶段，以一组可验收的质量属性为界，出口处有闸门。
+_Avoid_: Phase, Milestone, Sprint
+
+**Step**:
+Run 流水线中的一个执行节点，有明确输入、输出与失败语义。
+_Avoid_: Stage, Node, Phase
+
+**Retrieval Round**:
+一次完整的"检索 → 抓取 → 抽取"循环；Run 包含一到多轮，第二轮由证据是否充足触发。
+_Avoid_: Iteration, Loop, Pass
+
+**Degrade**:
+触及 Budget 上限时的确定性收缩策略，表现为减少轮次或检索源，而不是中断 Run。
+_Avoid_: Fallback, Throttle, Kill switch
+
+## 执行角色
+
+**Agent**:
+能自主决策、可被单独观测与计量、可失败重试的执行单元。0.1.0 中只有编排器满足这个定义。
+_Avoid_: Bot, Worker, Subagent
+
+**Tool**:
+被动能力：给定结构化输入返回结构化输出，自身不做决策。
+_Avoid_: Plugin, Integration, Connector
+
+## 证据与声明
+
+**Source**:
+一个对外检索接口，按查询返回候选结果。
+_Avoid_: Search engine, Provider, Datasource
+
+**Evidence**:
+从某个 Source 结果中抽取出的可寻址片段，带来源 URL 与片段位置，可被独立复核。
+_Avoid_: Snippet, Chunk, Passage, Document
+
+**Claim**:
+报告中的一条断言，是对研究问题的一个可判断真假的表述。
+_Avoid_: Statement, Fact, Assertion, Finding
+
+**Citation**:
+Claim 到 Evidence 的映射；一条 Claim 至少需要一条可解析的 Citation 才算被支撑。
+_Avoid_: Reference, Footnote, Link
+
+**Unsupported Claim**:
+没有可解析 Citation 的 Claim。
+_Avoid_: Hallucination, Unverified claim, Low-confidence claim
+
+**Support Gate**:
+报告发布前的硬性检查，判定每条 Claim 是否被 Evidence 支撑，并剔除 Unsupported Claim。
+_Avoid_: Filter, Validator, Fact-check
+
+## 交付与约束
+
+**Budget**:
+单个 Run 的成本上限，触顶即 Degrade。
+_Avoid_: Quota, Spend limit
+
+**Report**:
+Run 的交付物，由 Markdown 正文与结构化 Claim / Citation / Evidence 集合共同构成，只有通过 Support Gate 才成立。
+_Avoid_: Output, Answer, Summary
+
+**Regression Set**:
+一组固定的研究问题及其验收断言，用于每次改动后判断 Run 成功率是否回退。
+_Avoid_: Test suite, Benchmark, Eval set
