@@ -44,7 +44,7 @@ export interface UndiciFetchPortOptions {
 
 export const DEFAULT_MAX_REDIRECTS = 5;
 
-const DEFAULT_USER_AGENT =
+export const DEFAULT_USER_AGENT =
   "multi-search-agent/0.1.0 (+https://github.com/mr-cwq/multi_search_agent)";
 
 function cancelled(): AppError {

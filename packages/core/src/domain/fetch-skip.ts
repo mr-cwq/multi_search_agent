@@ -25,9 +25,12 @@ export const FETCH_REASONS = [
   "http_error",
   "timeout",
   "transport_error",
-  // Not the URL's fault: the caller stopped asking. Reserved for S1-06.
+  // Not the URL's fault: the caller stopped asking.
   "cancelled",
+  // Politeness: the host's robots.txt says no, or says nothing we can read and
+  // this run does not go where it cannot ask. S1-06.
   "robots_disallowed",
+  "robots_unavailable",
 ] as const;
 
 export type FetchReason = (typeof FETCH_REASONS)[number];

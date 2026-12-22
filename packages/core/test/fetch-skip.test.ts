@@ -24,6 +24,7 @@ describe("the fetch reason vocabulary", () => {
       "transport_error",
       "cancelled",
       "robots_disallowed",
+      "robots_unavailable",
     ]);
   });
 

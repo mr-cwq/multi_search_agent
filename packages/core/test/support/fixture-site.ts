@@ -25,6 +25,12 @@ export interface FixtureSite {
   requests(): readonly SeenRequest[];
   /** Responses whose connection the client closed. */
   closed(): number;
+  /** The most requests the site ever had open at once. */
+  peak(): { readonly total: number; readonly byHost: Readonly<Record<string, number>> };
+  /** What this host's /robots.txt says; unset hosts answer 404. */
+  setRobots(host: string, body: string): void;
+  /** This host's /robots.txt redirects instead of answering. */
+  redirectRobots(host: string, location: string): void;
   close(): Promise<void>;
 }
 
@@ -32,6 +38,8 @@ export interface SeenRequest {
   readonly path: string;
   readonly host: string;
   readonly userAgent: string;
+  /** When the request arrived, in epoch milliseconds. */
+  readonly at: number;
 }
 
 /** The redirect routes, each one a way a page can try to take the fetcher somewhere else. */
@@ -59,6 +67,13 @@ export async function startFixtureSite(): Promise<FixtureSite> {
   let closedCount = 0;
   let port = 0;
   const seen: SeenRequest[] = [];
+  const robots = new Map<string, string>();
+  const robotsJumps = new Map<string, string>();
+
+  let open = 0;
+  let peakTotal = 0;
+  const openPerHost = new Map<string, number>();
+  const peakPerHost = new Map<string, number>();
 
   const redirect = (response: ServerResponse, location: string): void => {
     response.writeHead(302, { location });
@@ -116,16 +131,46 @@ export async function startFixtureSite(): Promise<FixtureSite> {
   const route = (request: IncomingMessage, response: ServerResponse): void => {
     const path = new URL(request.url ?? "/", "http://fixture.invalid").pathname;
 
-    seen.push({
-      path,
-      host: request.headers.host ?? "",
-      userAgent: request.headers["user-agent"] ?? "",
-    });
+    const host = request.headers.host ?? "";
+    const at = Date.now();
+
+    seen.push({ path, host, userAgent: request.headers["user-agent"] ?? "", at });
+
+    open += 1;
+    peakTotal = Math.max(peakTotal, open);
+    openPerHost.set(host, (openPerHost.get(host) ?? 0) + 1);
+    peakPerHost.set(host, Math.max(peakPerHost.get(host) ?? 0, openPerHost.get(host) ?? 0));
+
     response.on("close", () => {
       closedCount += 1;
+      open -= 1;
+      openPerHost.set(host, (openPerHost.get(host) ?? 1) - 1);
     });
 
     switch (path) {
+      case "/robots.txt": {
+        const jump = robotsJumps.get(host);
+
+        if (jump !== undefined) {
+          redirect(response, jump);
+
+          return;
+        }
+
+        const body = robots.get(host);
+
+        if (body === undefined) {
+          response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+          response.end("no robots.txt here");
+
+          return;
+        }
+
+        response.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+        response.end(body);
+
+        return;
+      }
       case FIXTURE.page:
         response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
         response.end(html(SENTENCES.page));
@@ -240,6 +285,16 @@ export async function startFixtureSite(): Promise<FixtureSite> {
     written: () => written,
     requests: () => [...seen],
     closed: () => closedCount,
+    peak: () => ({
+      total: peakTotal,
+      byHost: Object.fromEntries(peakPerHost),
+    }),
+    setRobots: (host: string, body: string) => {
+      robots.set(host, body);
+    },
+    redirectRobots: (host: string, location: string) => {
+      robotsJumps.set(host, location);
+    },
     close: () =>
       new Promise<void>((resolve) => {
         // The slow route holds a connection open on purpose.
