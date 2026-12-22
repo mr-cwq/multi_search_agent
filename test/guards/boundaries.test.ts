@@ -10,6 +10,9 @@ const coreDir = join(repoRoot, "packages", "core");
 const apiDir = join(repoRoot, "apps", "api");
 const PROBE_FILE = "__boundary_probe.ts";
 
+/** These tests spawn pnpm, eslint and tsc; a cold Windows runner needs more than 5s. */
+const SPAWN_TIMEOUT_MS = 90_000;
+
 type Outcome = { readonly code: number; readonly output: string };
 
 /** pnpm/npx are .cmd shims on Windows, so they need a shell. */
@@ -64,7 +67,7 @@ describe("layer boundaries are enforced by lint", () => {
       expect(outcome.code, outcome.output).not.toBe(0);
       expect(outcome.output).toContain("no-restricted-imports");
       expect(outcome.output).toContain("may only depend on");
-    });
+    }, SPAWN_TIMEOUT_MS);
   }
 
   it("leaves a legal downward import alone", () => {
@@ -75,7 +78,7 @@ describe("layer boundaries are enforced by lint", () => {
     );
 
     expect(outcome.code, outcome.output).toBe(0);
-  });
+  }, SPAWN_TIMEOUT_MS);
 });
 
 describe("layer boundaries are enforced by project references", () => {
@@ -91,7 +94,7 @@ describe("layer boundaries are enforced by project references", () => {
 
     expect(outcome.code, outcome.output).not.toBe(0);
     expect(outcome.output).toMatch(/TS6307|not listed within the file list/);
-  });
+  }, SPAWN_TIMEOUT_MS);
 });
 
 describe("callers can only use the published entry", () => {
@@ -105,7 +108,7 @@ describe("callers can only use the published entry", () => {
 
     expect(deep.code).not.toBe(0);
     expect(deep.output).toContain("ERR_PACKAGE_PATH_NOT_EXPORTED");
-  });
+  }, SPAWN_TIMEOUT_MS);
 
   it("allows the barrel import", () => {
     const barrel = runNode(
@@ -115,5 +118,5 @@ describe("callers can only use the published entry", () => {
 
     expect(barrel.code, barrel.output).toBe(0);
     expect(barrel.output).toContain("multi-search-agent");
-  });
+  }, SPAWN_TIMEOUT_MS);
 });

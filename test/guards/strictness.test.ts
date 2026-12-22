@@ -13,6 +13,9 @@ const tscBin = require.resolve("typescript/bin/tsc");
 
 type TscOutcome = { code: number; output: string };
 
+/** Spawning a cold tsc on a CI runner can take well over vitest's 5s default. */
+const SPAWN_TIMEOUT_MS = 90_000;
+
 async function typecheck(source: string): Promise<TscOutcome> {
   const dir = await mkdtemp(join(tmpdir(), "msa-guard-"));
   const file = join(dir, "fixture.ts");
@@ -48,7 +51,7 @@ describe("typescript strictness guard", () => {
 
     expect(outcome.code).not.toBe(0);
     expect(outcome.output).toContain("implicitly has an 'any' type");
-  });
+  }, SPAWN_TIMEOUT_MS);
 
   it("accepts the same function once parameters are typed", async () => {
     const outcome = await typecheck(
@@ -56,5 +59,5 @@ describe("typescript strictness guard", () => {
     );
 
     expect(outcome.code).toBe(0);
-  });
+  }, SPAWN_TIMEOUT_MS);
 });
