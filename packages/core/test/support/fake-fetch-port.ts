@@ -114,6 +114,7 @@ export function createFakeFetchPort(scripts: Readonly<Record<string, Script>>): 
     }
 
     return ok({
+      url: target.url,
       status: script.kind === "page" ? (script.status ?? 200) : 200,
       headers,
       body: body(),

@@ -27,7 +27,7 @@ const ALLOWED: Record<string, string[]> = {
   "package.json": ["@types/node", "@vitest/coverage-v8", "eslint", "typescript", "typescript-eslint", "vitest"],
   "apps/api/package.json": ["@msa/core", "fastify"],
   "apps/cli/package.json": ["@msa/core", "@types/better-sqlite3", "better-sqlite3"],
-  "packages/core/package.json": ["@types/better-sqlite3", "better-sqlite3", "jsonc-parser", "pino", "zod"],
+  "packages/core/package.json": ["@types/better-sqlite3", "better-sqlite3", "jsonc-parser", "pino", "undici", "zod"],
 };
 
 describe("package contract", () => {

@@ -16,6 +16,7 @@ describe("the fetch reason vocabulary", () => {
       "metadata_address",
       "unresolvable",
       "rebinding",
+      "redirect_limit",
       "unsupported_type",
       "too_large",
       "http_error",

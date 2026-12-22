@@ -79,7 +79,9 @@ function notOk(url: string, status: number): AppError {
 
 /** Every failure leaves here with the URL it was about, so a skip can be recorded. */
 function labelled(error: AppError, url: string): AppError {
-  if (error.details?.["target"] === url) {
+  // A hop that refused a redirect already named the URL it refused; the URL we
+  // started from is the less useful half of that sentence.
+  if (error.details?.["target"] !== undefined) {
     return error;
   }
 
@@ -101,10 +103,12 @@ function decode(bytes: Uint8Array, label: string): { text: string; charset: stri
 
 async function readPage(
   response: FetchResponse,
-  url: string,
   maxBytes: number,
   signal: AbortSignal,
 ): Promise<Result<FetchedPage, AppError>> {
+  // The final hop, not the URL we were given: what the bytes are is decided by
+  // where they came from.
+  const url = response.url;
   const declared = parseMediaType(response.headers["content-type"]);
 
   if (response.status < 200 || response.status >= 300) {
@@ -215,7 +219,7 @@ export async function fetchPage(
     let page: Result<FetchedPage, AppError>;
 
     try {
-      page = await readPage(settled.value, target.url, maxBytes, controller.signal);
+      page = await readPage(settled.value, maxBytes, controller.signal);
     } catch (cause) {
       // The body stream failed while being read: a reset connection, a broken
       // gzip member. Nothing was read out of it, so it is released here rather

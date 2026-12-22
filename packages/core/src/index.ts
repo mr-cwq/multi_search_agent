@@ -32,6 +32,7 @@ export * from "./adapters/config/load-config.js";
 export * from "./adapters/config/read-config-file.js";
 export * from "./adapters/logging/redact.js";
 export * from "./adapters/logging/logger.js";
+export * from "./adapters/http/undici-fetch-port.js";
 export * from "./contracts/run.js";
 export * from "./contracts/evidence.js";
 

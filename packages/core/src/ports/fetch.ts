@@ -40,6 +40,13 @@ export interface FetchOptions {
 }
 
 export interface FetchResponse {
+  /**
+   * Where the bytes actually came from: the final hop after any redirects.
+   * Document identity is built from this, not from the URL that was asked for,
+   * or a chain of redirects would file the content under a page that has none
+   * of it.
+   */
+  readonly url: string;
   /** The status of the final hop. Redirects are the adapter's business. */
   readonly status: number;
   /** Lower-cased header names; a header that repeats is joined with ", ". */

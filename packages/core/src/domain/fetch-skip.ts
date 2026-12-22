@@ -18,6 +18,7 @@ export const FETCH_REASONS = [
   "metadata_address",
   "unresolvable",
   "rebinding",
+  "redirect_limit",
   // Refused while reading.
   "unsupported_type",
   "too_large",

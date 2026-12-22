@@ -149,6 +149,7 @@ export function createHttpFetchPort(): CountingFetchPort {
     }
 
     return ok({
+      url: target.url,
       status: response.statusCode ?? 0,
       headers: headerRecord(response),
       body: body(),

@@ -21,8 +21,28 @@ export interface FixtureSite {
   readonly port: number;
   /** Plain-text bytes pushed into the compressor for the oversized page. */
   written(): number;
+  /** One entry per request, in arrival order. */
+  requests(): readonly SeenRequest[];
+  /** Responses whose connection the client closed. */
+  closed(): number;
   close(): Promise<void>;
 }
+
+export interface SeenRequest {
+  readonly path: string;
+  readonly host: string;
+  readonly userAgent: string;
+}
+
+/** The redirect routes, each one a way a page can try to take the fetcher somewhere else. */
+export const JUMPS = {
+  metadata: "/jump/metadata",
+  loopback: "/jump/loopback",
+  local: "/jump/local",
+  file: "/jump/file",
+  cross: "/jump/cross",
+  self: "/jump/self",
+} as const;
 
 const LINE = `${SENTENCES.page} `;
 
@@ -36,6 +56,14 @@ function bytes(page: Uint8Array): Buffer {
 
 export async function startFixtureSite(): Promise<FixtureSite> {
   let written = 0;
+  let closedCount = 0;
+  let port = 0;
+  const seen: SeenRequest[] = [];
+
+  const redirect = (response: ServerResponse, location: string): void => {
+    response.writeHead(302, { location });
+    response.end();
+  };
 
   const serveHuge = (response: ServerResponse): void => {
     const gzip = createGzip();
@@ -88,6 +116,15 @@ export async function startFixtureSite(): Promise<FixtureSite> {
   const route = (request: IncomingMessage, response: ServerResponse): void => {
     const path = new URL(request.url ?? "/", "http://fixture.invalid").pathname;
 
+    seen.push({
+      path,
+      host: request.headers.host ?? "",
+      userAgent: request.headers["user-agent"] ?? "",
+    });
+    response.on("close", () => {
+      closedCount += 1;
+    });
+
     switch (path) {
       case FIXTURE.page:
         response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -128,6 +165,15 @@ export async function startFixtureSite(): Promise<FixtureSite> {
         response.end(bytes(BOGUS_CHARSET_PAGE));
 
         return;
+      case FIXTURE.zstd:
+        // Compressed with something this stack never promised to undo.
+        response.writeHead(200, {
+          "content-type": "text/html; charset=utf-8",
+          "content-encoding": "zstd",
+        });
+        response.end(Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x00, 0x00]));
+
+        return;
       case FIXTURE.slow:
         serveSlow(response);
 
@@ -136,6 +182,32 @@ export async function startFixtureSite(): Promise<FixtureSite> {
         // A page-shaped apology: only the status says it is not a document.
         response.writeHead(404, { "content-type": "text/html; charset=utf-8" });
         response.end(html("not found"));
+
+        return;
+      case JUMPS.metadata:
+        redirect(response, "http://169.254.169.254/latest/meta-data/");
+
+        return;
+      case JUMPS.loopback:
+        redirect(response, "http://127.0.0.1:8080/admin");
+
+        return;
+      case JUMPS.local:
+        redirect(response, "http://127.0.0.1/");
+
+        return;
+      case JUMPS.file:
+        redirect(response, "file:///C:/Windows/win.ini");
+
+        return;
+      case JUMPS.cross:
+        // A second host on the same socket, so the host switch is observable
+        // without a second machine.
+        redirect(response, `http://second.test:${String(port)}${FIXTURE.page}`);
+
+        return;
+      case JUMPS.self:
+        redirect(response, JUMPS.self);
 
         return;
       default:
@@ -161,9 +233,13 @@ export async function startFixtureSite(): Promise<FixtureSite> {
     throw new Error("the fixture site did not get a port");
   }
 
+  port = address.port;
+
   return {
-    port: address.port,
+    port,
     written: () => written,
+    requests: () => [...seen],
+    closed: () => closedCount,
     close: () =>
       new Promise<void>((resolve) => {
         // The slow route holds a connection open on purpose.
