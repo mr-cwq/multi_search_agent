@@ -5,13 +5,26 @@ import {
   APP_NAME,
   APP_VERSION,
   appError,
+  createLogger,
+  createRun,
   exitCodeFor,
+  inspectRun,
   loadConfig,
   maskSecrets,
   migrateDatabase,
+  newRunId,
+  openSqliteRunStore,
   readConfigFile,
 } from "@msa/core";
-import type { AppError, AppErrorCode, Config, Result } from "@msa/core";
+import type {
+  AppError,
+  AppErrorCode,
+  Config,
+  Logger,
+  LogSink,
+  Result,
+  SqliteRunStore,
+} from "@msa/core";
 
 const DEFAULT_CONFIG_PATH = "msa.config.json";
 const DATABASE_FILE_NAME = "msa.sqlite";
@@ -24,12 +37,15 @@ const USAGE = [
   "commands:",
   "  config show            print the effective configuration",
   "  db migrate             create or upgrade the run database",
+  "  run create --question  create a run and print its id",
+  "  inspect <run-id>        print a run's status and event timeline",
   "",
   "options:",
   "  -h, --help             show this help",
   "  -v, --version          print the version",
   "  --config <path>        config file to read (default: msa.config.json)",
   "  --db <path>            database file (default: <data-dir>/msa.sqlite)",
+  "  --question <text>      the question a new run researches",
   "  --base-url <url>       LLM endpoint",
   "  --model <name>         model id",
   "  --log-level <level>    debug | info | warn | error",
@@ -58,6 +74,7 @@ function parseCli(argv: readonly string[]) {
       version: { type: "boolean", short: "v" },
       config: { type: "string" },
       db: { type: "string" },
+      question: { type: "string" },
       "base-url": { type: "string" },
       model: { type: "string" },
       "log-level": { type: "string" },
@@ -126,6 +143,58 @@ async function showConfig(values: Values): Promise<number> {
 }
 
 /**
+ * Where the database lives: `--db` when given, otherwise `<data-dir>/msa.sqlite`.
+ * Shared by every command that touches the store, so "which file" has one answer.
+ */
+function databasePath(values: Values, config: Config): string {
+  return typeof values["db"] === "string"
+    ? resolve(values["db"])
+    : resolve(join(config.dataDir, DATABASE_FILE_NAME));
+}
+
+/** Logs are diagnostics: they go to stderr as JSON lines, so stdout stays pipeable. */
+const STDERR_SINK: LogSink = {
+  write: (line) => {
+    process.stderr.write(line);
+  },
+};
+
+function isoTime(at: number): string {
+  return new Date(at).toISOString();
+}
+
+/** The logger every run-scoped command shares, so `run_id` cannot go missing. */
+function runLogger(config: Config, runId: string): Logger {
+  return createLogger({ level: config.logLevel, sink: STDERR_SINK }).child({ runId });
+}
+
+/**
+ * Load the config, open the store, hand both to `work`, close whatever happens.
+ * Every command that touches the database does exactly this, and doing it twice
+ * by hand is how one of them ends up leaking a connection or skipping a close.
+ */
+async function withStore(
+  values: Values,
+  work: (store: SqliteRunStore, config: Config) => number,
+): Promise<number> {
+  const loaded = await effectiveConfig(values);
+  if (!loaded.ok) {
+    return report(loaded.error);
+  }
+
+  const opened = openSqliteRunStore(databasePath(values, loaded.value));
+  if (!opened.ok) {
+    return report(opened.error);
+  }
+
+  try {
+    return work(opened.value, loaded.value);
+  } finally {
+    opened.value.close();
+  }
+}
+
+/**
  * Creating and upgrading the database is a command, not a side effect of
  * starting up: a schema change should be something an operator runs and can
  * read the result of, and a refused migration should be visible on stderr with
@@ -137,8 +206,7 @@ async function migrateDb(values: Values): Promise<number> {
     return report(loaded.error);
   }
 
-  const path =
-    typeof values["db"] === "string" ? resolve(values["db"]) : resolve(join(loaded.value.dataDir, DATABASE_FILE_NAME));
+  const path = databasePath(values, loaded.value);
 
   const reportOfMigration = migrateDatabase(path);
   if (!reportOfMigration.ok) {
@@ -158,6 +226,72 @@ async function migrateDb(values: Values): Promise<number> {
   process.stdout.write(`database ${path} at schema ${String(version)}\n`);
 
   return 0;
+}
+
+/**
+ * The spine's write half: config → use case → SQLite. The command prints the id
+ * and nothing else on stdout, so `msa run create … | xargs msa inspect` works;
+ * the log line on stderr carries the same `run_id` the caller just received.
+ */
+async function createRunCommand(values: Values): Promise<number> {
+  const question = typeof values["question"] === "string" ? values["question"] : undefined;
+  if (question === undefined) {
+    return report(appError("E_INPUT_INVALID_VALUE", "run create needs --question", { field: "question" }));
+  }
+
+  return withStore(values, (store, config) => {
+    const created = createRun({ store, now: () => Date.now(), newRunId }, { question, budgetUsd: config.budgetUsd });
+    if (!created.ok) {
+      return report(created.error);
+    }
+
+    const { run } = created.value;
+    runLogger(config, run.id).info("run.created", {
+      event: "run.created",
+      seq: "1",
+      question_chars: String(run.question.length),
+    });
+
+    process.stdout.write(`${run.id}\n`);
+
+    return 0;
+  });
+}
+
+/**
+ * The spine's read half. A separate process, a separate connection: if the id
+ * printed a moment ago resolves here, the run is genuinely on disk.
+ */
+async function inspectCommand(values: Values, runId: string | undefined): Promise<number> {
+  if (runId === undefined || runId.trim() === "") {
+    return report(appError("E_INPUT_INVALID_VALUE", "inspect needs a run id", { field: "runId" }));
+  }
+
+  return withStore(values, (store, config) => {
+    const view = inspectRun(store, runId);
+    if (!view.ok) {
+      return report(view.error);
+    }
+
+    const { run, steps, events } = view.value;
+    const lines = [
+      `run ${run.id}`,
+      `status ${run.status}`,
+      `created ${isoTime(run.createdAt)}`,
+      `steps ${String(steps.length)}`,
+      `events ${String(events.length)}`,
+      ...events.map((event) => `  ${String(event.seq)}  ${event.payload.type}  ${isoTime(event.at)}`),
+    ];
+    process.stdout.write(`${lines.join("\n")}\n`);
+
+    runLogger(config, run.id).info("run.inspected", {
+      event: "run.inspected",
+      events: String(events.length),
+      steps: String(steps.length),
+    });
+
+    return 0;
+  });
 }
 
 async function main(argv: readonly string[]): Promise<number> {
@@ -186,16 +320,24 @@ async function main(argv: readonly string[]): Promise<number> {
     return 0;
   }
 
-  const command = positionals.join(" ");
-  if (command === "config show") {
-    return showConfig(values);
-  }
+  const [command, argument] = positionals;
+  // A function, not a value: building the message must not write to stderr on
+  // the happy path, which is what an eagerly evaluated default would do.
+  const unknownCommand = (): number =>
+    report(appError("E_INPUT_INVALID", `unknown command "${positionals.join(" ")}"`));
 
-  if (command === "db migrate") {
-    return migrateDb(values);
+  switch (command) {
+    case "config":
+      return argument === "show" ? showConfig(values) : unknownCommand();
+    case "db":
+      return argument === "migrate" ? migrateDb(values) : unknownCommand();
+    case "run":
+      return argument === "create" ? createRunCommand(values) : unknownCommand();
+    case "inspect":
+      return inspectCommand(values, argument);
+    default:
+      return unknownCommand();
   }
-
-  return report(appError("E_INPUT_INVALID", `unknown command "${command}"`));
 }
 
 process.exitCode = await main(process.argv.slice(2));
