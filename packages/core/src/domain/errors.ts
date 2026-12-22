@@ -22,6 +22,8 @@ export const APP_ERROR_CODES = [
   "E_CANCELLED",
   "E_STORE_SCHEMA_TOO_NEW",
   "E_STORE_BUSY",
+  "E_STORE_NOT_FOUND",
+  "E_STORE_CONFLICT",
   "E_INTERNAL",
 ] as const;
 
@@ -34,6 +36,8 @@ export type AppErrorCategory =
   | "policy"
   | "budget"
   | "cancel"
+  | "notfound"
+  | "conflict"
   | "internal";
 
 export type AppErrorDetails = Readonly<Record<string, string>>;

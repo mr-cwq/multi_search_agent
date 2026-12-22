@@ -29,6 +29,8 @@ export const ERROR_REGISTRY: Readonly<Record<AppErrorCode, ErrorFacet>> = {
   E_CANCELLED: { category: "cancel", retryable: false, httpStatus: 499, exitCode: 4 },
   E_STORE_SCHEMA_TOO_NEW: { category: "internal", retryable: false, httpStatus: 500, exitCode: 1 },
   E_STORE_BUSY: { category: "transport", retryable: true, httpStatus: 503, exitCode: 1 },
+  E_STORE_NOT_FOUND: { category: "notfound", retryable: false, httpStatus: 404, exitCode: 2 },
+  E_STORE_CONFLICT: { category: "conflict", retryable: false, httpStatus: 409, exitCode: 1 },
   E_INTERNAL: { category: "internal", retryable: false, httpStatus: 500, exitCode: 1 },
 };
 

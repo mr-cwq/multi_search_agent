@@ -1,0 +1,231 @@
+import assert from "node:assert/strict";
+
+import { describe, it } from "vitest";
+
+import { createMemoryRunStore } from "../src/adapters/memory/run-store.js";
+import { ok } from "../src/domain/result.js";
+import type { AppError } from "../src/domain/errors.js";
+import type { Result } from "../src/domain/result.js";
+import type { RunEvent } from "../src/domain/run-event.js";
+import type { RunStore } from "../src/application/run-store.js";
+
+import {
+  RUN_STORE_CONTRACT_CASES,
+  runFixture,
+} from "./support/run-store-contract.js";
+
+/**
+ * A contract suite that cannot fail proves nothing. Every case in the suite is
+ * therefore run once more against a store sabotaged in exactly the way that
+ * case exists to catch; if the case still passes, the assertion is not load
+ * bearing and this file goes red.
+ */
+type Flaw =
+  | "dropped-create"
+  | "dropped-append"
+  | "invented-run"
+  | "live-log"
+  | "double-append"
+  | "accept-anything"
+  | "stale-status"
+  | "sloppy-create"
+  | "frozen-seq"
+  | "no-transaction"
+  | "with-delete";
+
+const FLAWS: readonly Flaw[] = [
+  "dropped-create",
+  "dropped-append",
+  "invented-run",
+  "live-log",
+  "double-append",
+  "accept-anything",
+  "stale-status",
+  "sloppy-create",
+  "frozen-seq",
+  "no-transaction",
+  "with-delete",
+];
+
+/** Which sabotage each case must not survive. Every case needs at least one. */
+const SENSITIVITY: Readonly<Record<string, readonly Flaw[]>> = {
+  "creates a run as a queued run whose first event is its creation": ["dropped-create"],
+  "reads back exactly the run it stored, and nothing from another run": ["dropped-create"],
+  "reports an unknown run instead of inventing one": ["invented-run"],
+  "refuses a second run with the same id": ["sloppy-create"],
+  "refuses a run that is not created queued": ["sloppy-create"],
+  "numbers appends from the creation event onwards": ["frozen-seq"],
+  "folds status events into the run it hands back": ["stale-status"],
+  "refuses to resurrect a finished run": ["accept-anything"],
+  "returns the original event when an idempotency key is replayed": ["double-append"],
+  "refuses a replayed key that carries a different payload": ["accept-anything"],
+  "hands out a frozen log that cannot be rewritten in place": ["live-log"],
+  "exposes no way to delete or rewrite an event": ["with-delete"],
+  "records the step lifecycle in the same log, and folds it": ["dropped-create"],
+  "refuses a step that belongs to another run": ["accept-anything"],
+  "refuses an illegal step transition": ["accept-anything"],
+  "commits every write of a successful transaction": ["dropped-create"],
+  "rolls back the whole transaction when the work reports an error": ["no-transaction"],
+  "rolls back when the work throws, and stays usable": ["no-transaction"],
+  "keeps every concurrent append, numbered once": ["dropped-append"],
+};
+
+function fakeEvent(runId: string, eventId: string, payload: RunEvent["payload"], at = 0): RunEvent {
+  return { runId, seq: 1, eventId, at, payload };
+}
+
+function flawedStore(flaw: Flaw): RunStore {
+  const base = createMemoryRunStore();
+  const store: RunStore = { ...base };
+
+  switch (flaw) {
+    case "dropped-create": {
+      // Says yes, keeps nothing.
+      store.createRun = (run) => ok({ run, steps: [], lastSeq: 1 });
+      break;
+    }
+    case "dropped-append": {
+      // Loses every third write: the log looks plausible and is incomplete.
+      let seen = 0;
+      store.appendEvent = (runId, draft) => {
+        seen += 1;
+
+        return seen % 3 === 0
+          ? ok(fakeEvent(runId, draft.eventId, draft.payload, draft.at))
+          : base.appendEvent(runId, draft);
+      };
+      break;
+    }
+    case "sloppy-create": {
+      // Accepts a duplicate id and a run that is not queued.
+      store.createRun = (run) => {
+        const first = base.createRun(run);
+        return first.ok ? first : ok({ run, steps: [], lastSeq: 1 });
+      };
+      break;
+    }
+    case "invented-run": {
+      store.getRun = (runId) => {
+        const found = base.getRun(runId);
+        return found.ok ? found : ok({ run: runFixture({ id: runId }), steps: [], lastSeq: 1 });
+      };
+      break;
+    }
+    case "stale-status": {
+      // Reports the creation state forever: the log is written, never folded.
+      store.getRun = (runId) => {
+        const found = base.getRun(runId);
+        if (!found.ok) {
+          return found;
+        }
+
+        const events = base.listEvents(runId);
+        const created = events.ok ? events.value[0] : undefined;
+        const run = created?.payload.type === "run.created" ? created.payload.run : found.value.run;
+
+        return ok({ run, steps: found.value.steps, lastSeq: found.value.lastSeq });
+      };
+      break;
+    }
+    case "live-log": {
+      // Hands out mutable copies, so "read the log" quietly becomes "edit it".
+      store.listEvents = (runId) => {
+        const found = base.listEvents(runId);
+        return found.ok ? ok(found.value.map((event) => structuredClone(event))) : found;
+      };
+      break;
+    }
+    case "double-append": {
+      // Ignores the idempotency key: a replay appends again.
+      store.appendEvent = (runId, draft) => {
+        const first = base.appendEvent(runId, draft);
+        if (!first.ok) {
+          return first;
+        }
+
+        return base.appendEvent(runId, { ...draft, eventId: `${draft.eventId}#again` });
+      };
+      break;
+    }
+    case "accept-anything": {
+      // Says yes to writes the store refused, without storing them.
+      store.appendEvent = (runId, draft) => {
+        const result = base.appendEvent(runId, draft);
+        return result.ok ? result : ok(fakeEvent(runId, draft.eventId, draft.payload, draft.at));
+      };
+      break;
+    }
+    case "frozen-seq": {
+      store.appendEvent = (runId, draft) => {
+        const result = base.appendEvent(runId, draft);
+        return result.ok ? ok({ ...result.value, seq: 1 }) : result;
+      };
+      break;
+    }
+    case "no-transaction": {
+      // Runs the body with no unit around it: failures leave their writes behind.
+      store.transaction = <T,>(work: () => Result<T, AppError>): Result<T, AppError> => work();
+      break;
+    }
+    case "with-delete": {
+      return Object.assign(store, { deleteEvent: () => ok(undefined) });
+    }
+  }
+
+  return store;
+}
+
+async function failuresOf(flaw: Flaw): Promise<Set<string>> {
+  const failing = new Set<string>();
+
+  for (const contractCase of RUN_STORE_CONTRACT_CASES) {
+    try {
+      await contractCase.run(flawedStore(flaw));
+    } catch {
+      failing.add(contractCase.name);
+    }
+  }
+
+  return failing;
+}
+
+describe("contract sensitivity", () => {
+  it("demands a declared flaw for every case, and no phantom entries", () => {
+    const names = new Set(RUN_STORE_CONTRACT_CASES.map((contractCase) => contractCase.name));
+
+    assert.ok(names.size >= 12, `the suite covers ${names.size} cases, the ticket asks for 12`);
+    for (const name of names) {
+      assert.ok(SENSITIVITY[name] !== undefined && SENSITIVITY[name].length > 0, `${name} declares no flaw`);
+    }
+    for (const declared of Object.keys(SENSITIVITY)) {
+      assert.ok(names.has(declared), `${declared} is not a case in the suite`);
+    }
+  });
+
+  it("makes every case fail once its subject is sabotaged", async () => {
+    const failingByFlaw = new Map<Flaw, Set<string>>();
+    for (const flaw of FLAWS) {
+      failingByFlaw.set(flaw, await failuresOf(flaw));
+    }
+
+    for (const [name, flaws] of Object.entries(SENSITIVITY)) {
+      for (const flaw of flaws) {
+        assert.ok(
+          failingByFlaw.get(flaw)?.has(name) === true,
+          `"${name}" still passes with flaw ${flaw} — the assertion is not load bearing`,
+        );
+      }
+    }
+  });
+
+  it("sabotages only what it claims, so the honest store still passes", async () => {
+    for (const flaw of FLAWS) {
+      const failing = await failuresOf(flaw);
+      assert.ok(failing.size < RUN_STORE_CONTRACT_CASES.length, `${flaw} broke every case at once`);
+    }
+
+    for (const contractCase of RUN_STORE_CONTRACT_CASES) {
+      await contractCase.run(createMemoryRunStore());
+    }
+  });
+});

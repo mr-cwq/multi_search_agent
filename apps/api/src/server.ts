@@ -1,6 +1,13 @@
 import Fastify, { type FastifyInstance } from "fastify";
 
-import { httpStatusFor, isAppError } from "@msa/core";
+import {
+  APP_VERSION,
+  MetricsRegistry,
+  PROMETHEUS_CONTENT_TYPE,
+  httpStatusFor,
+  isAppError,
+  registerBuildInfo,
+} from "@msa/core";
 
 /** Fastify marks schema failures with a `validation` array; nothing else does. */
 function isValidationFailure(error: unknown): boolean {
@@ -11,7 +18,20 @@ function isValidationFailure(error: unknown): boolean {
   return error.validation !== undefined;
 }
 
-export function buildServer(): FastifyInstance {
+export interface ServerOptions {
+  /**
+   * Defaults to a fresh registry. Passing one in is how a test shows that a
+   * duplicate family fails the start instead of quietly overwriting it.
+   */
+  readonly metrics?: MetricsRegistry;
+}
+
+export function buildServer(options: ServerOptions = {}): FastifyInstance {
+  const metrics = options.metrics ?? new MetricsRegistry();
+  // Registration happens at start on purpose: a clash must fail here, not on the
+  // first scrape.
+  registerBuildInfo(metrics, { version: APP_VERSION, node: process.version });
+
   const server = Fastify({ logger: false });
 
   /**
@@ -38,6 +58,10 @@ export function buildServer(): FastifyInstance {
   });
 
   server.get("/healthz", () => ({ status: "ok" }));
+
+  server.get("/metrics", (_request, reply) =>
+    reply.type(PROMETHEUS_CONTENT_TYPE).send(metrics.render()),
+  );
 
   return server;
 }

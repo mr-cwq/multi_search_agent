@@ -8,6 +8,10 @@
 一次完整的研究任务，从收到提问到产出报告为止，是成本、耗时、状态与失败的最小归属单位。
 _Avoid_: Job, Task, Query, Session
 
+**Run Event**:
+Run 日志里的一条不可变事实（创建、状态迁移、Step 生命周期），带按 Run 稠密的序号。Run 的当前状态是这些事件折叠出的投影，不是与日志并列的另一份记录。
+_Avoid_: Log entry, Audit row, Message
+
 **Stage**:
 版本内的一个工程阶段，以一组可验收的质量属性为界，出口处有闸门。
 _Avoid_: Phase, Milestone, Sprint
