@@ -73,6 +73,40 @@ CREATE TABLE schema_migrations (
     name: "0002-steps-by-status",
     sql: "CREATE INDEX steps_by_run_status ON steps (run_id, status);",
   },
+  {
+    version: 3,
+    name: "0003-documents-and-evidence",
+    sql: `
+CREATE TABLE documents (
+  id          TEXT PRIMARY KEY,
+  url         TEXT NOT NULL,
+  url_hash    TEXT NOT NULL,
+  text        TEXT NOT NULL,
+  html_hash   TEXT NOT NULL,
+  bytes       INTEGER NOT NULL,
+  fetched_at  INTEGER NOT NULL
+);
+
+-- One URL is one document: the digest of the canonical URL is the identity, so
+-- two spellings of one page cannot become two pages with two sets of offsets.
+CREATE UNIQUE INDEX documents_by_url_hash ON documents (url_hash);
+
+CREATE TABLE evidence (
+  id           TEXT PRIMARY KEY,
+  document_id  TEXT NOT NULL REFERENCES documents (id) ON DELETE RESTRICT,
+  -- "offset" is a SQL keyword; the column says what it is, and the domain keeps
+  -- calling the field offset.
+  char_offset  INTEGER NOT NULL,
+  quote        TEXT NOT NULL,
+  quote_hash   TEXT NOT NULL,
+  published_at INTEGER
+);
+
+-- One passage, one record: the anchor is what a duplicate must collide with.
+-- Leading with document_id also answers "the passages of this page, in order".
+CREATE UNIQUE INDEX evidence_by_anchor ON evidence (document_id, char_offset, quote_hash);
+`.trim(),
+  },
 ];
 
 export const KNOWN_SCHEMA_VERSION = MIGRATIONS.length;

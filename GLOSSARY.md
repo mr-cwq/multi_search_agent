@@ -53,7 +53,7 @@ _Avoid_: Plugin, Integration, Connector
 _Avoid_: Search engine, Provider, Datasource
 
 **Evidence**:
-从某个 Source 结果中抽取出的可寻址片段，带来源 URL 与片段位置，可被独立复核。
+从某个 Source 结果中抽取出的可寻址片段：属于哪份 Document、来源 URL、片段位置（offset）、发布时间与抓取时间，可被独立复核。
 _Avoid_: Snippet, Chunk, Passage, Document
 
 **Search Hit**:
@@ -61,7 +61,7 @@ Source 按查询返回的一条候选结果（URL、标题、摘要、可解析�
 _Avoid_: Result, Link, Item, SearchResult
 
 **Document**:
-一次抓取得到的页面正文（规范化文本）。Evidence 的 quote 与 offset 锚定在它上面，所以它被读回时不必重抓页面。
+一次抓取得到的页面正文（规范化文本）。一个 URL 只对应一份 Document，首次抓取即定稿；Evidence 的 quote 与 offset 锚定在它上面，所以它被读回时不必重抓页面。
 _Avoid_: Page, HTML, Content, Body
 
 **Claim**:

@@ -99,6 +99,17 @@ export function evidenceIdInput(canonicalUrl: string, offset: number, quote: str
   return `${canonicalUrl}\n${String(offset)}\n${quote}`;
 }
 
+const DOCUMENT_PREFIX = "doc_";
+
+/**
+ * `doc_` plus the first 12 hex of a document's `urlHash`. Derived rather than
+ * minted, so two processes that fetch the same URL agree on which document that
+ * URL is without having to ask the store first.
+ */
+export function makeDocumentId(urlHash: string): string {
+  return `${DOCUMENT_PREFIX}${urlHash.slice(0, ID_LENGTH)}`;
+}
+
 /** `ev_` plus the first 12 hex characters of the digest of {@link evidenceIdInput}. */
 export function makeEvidenceId(
   canonicalUrl: string,

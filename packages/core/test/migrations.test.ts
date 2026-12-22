@@ -5,7 +5,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { KNOWN_SCHEMA_VERSION, migrateDatabase } from "../src/index.js";
+import { KNOWN_SCHEMA_VERSION, MIGRATIONS, checksumOf, migrateDatabase } from "../src/index.js";
 
 const dirs: string[] = [];
 
@@ -40,6 +40,7 @@ describe("migrations", () => {
     if (report.ok) {
       expect(report.value.applied.length).toBe(KNOWN_SCHEMA_VERSION);
       expect(report.value.applied[0]).toContain("0001");
+      expect(report.value.applied).toContain("0003-documents-and-evidence");
       expect(report.value.version).toBe(KNOWN_SCHEMA_VERSION);
     }
     expect(readVersion(path)).toBe(KNOWN_SCHEMA_VERSION);
@@ -62,22 +63,36 @@ describe("migrations", () => {
     const path = freshPath();
     expect(migrateDatabase(path).ok).toBe(true);
 
-    // Rewind to what the first release of the schema looked like: the init
-    // migration applied, the later ones not. This is the "old database" case.
+    // Rewind to what the 0.1.0 schema looked like before evidence existed: the
+    // first two migrations applied, the documents and evidence tables gone.
+    // This is the "old database" case the ticket names.
     const db = new Database(path);
-    db.exec("DROP INDEX steps_by_run_status");
-    db.prepare("DELETE FROM schema_migrations WHERE version > 1").run();
-    db.pragma("user_version = 1");
+    db.exec("DROP TABLE evidence");
+    db.exec("DROP TABLE documents");
+    db.prepare("DELETE FROM schema_migrations WHERE version > 2").run();
+    db.pragma("user_version = 2");
     db.close();
 
     const report = migrateDatabase(path);
 
     expect(report.ok).toBe(true);
     if (report.ok) {
-      expect(report.value.applied).toEqual(["0002-steps-by-status"]);
+      expect(report.value.applied).toEqual(["0003-documents-and-evidence"]);
       expect(report.value.version).toBe(KNOWN_SCHEMA_VERSION);
     }
     expect(readVersion(path)).toBe(KNOWN_SCHEMA_VERSION);
+
+    const migrated = new Database(path);
+    try {
+      const tables = migrated
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .all() as { name: string }[];
+      expect(tables.map((table) => table.name)).toEqual(
+        expect.arrayContaining(["documents", "evidence"]),
+      );
+    } finally {
+      migrated.close();
+    }
   });
 
   it("refuses to run when the database was written by a newer build", () => {
@@ -110,6 +125,31 @@ describe("migrations", () => {
       expect(report.error.code).toBe("E_STORE_CONFLICT");
       expect(report.error.message).toContain("0001");
     }
+  });
+
+  it("refuses to run when the evidence migration was edited after it was applied", () => {
+    const path = freshPath();
+    expect(migrateDatabase(path).ok).toBe(true);
+
+    // The append-only rule, seen from the other side: what is recorded for 0003
+    // is the digest of its text, so editing the text is indistinguishable from
+    // rewriting the record — both are a database nobody can describe.
+    const db = new Database(path);
+    const stored = db
+      .prepare("SELECT checksum FROM schema_migrations WHERE version = 3")
+      .get() as { checksum: string } | undefined;
+    expect(stored?.checksum).toBe(checksumOf(MIGRATIONS[2]?.sql ?? ""));
+    db.prepare("UPDATE schema_migrations SET checksum = ? WHERE version = 3").run(checksumOf(`${MIGRATIONS[2]?.sql ?? ""} edited`));
+    db.close();
+
+    const report = migrateDatabase(path);
+
+    expect(report.ok).toBe(false);
+    if (!report.ok) {
+      expect(report.error.code).toBe("E_STORE_CONFLICT");
+      expect(report.error.message).toContain("0003-documents-and-evidence");
+    }
+    expect(readVersion(path)).toBe(KNOWN_SCHEMA_VERSION);
   });
 
   it("does not leave a half-applied database behind when a migration fails", () => {

@@ -33,10 +33,13 @@ const validStep = {
 
 const validEvidence = {
   id: "ev_01",
+  documentId: "doc_0123456789ab",
   url: "https://nodejs.org/api/sqlite.html",
   quote: "The node:sqlite module is experimental.",
   offset: 1204,
   contentHash: "sha256:def",
+  publishedAt: 1766400000000,
+  fetchedAt: 1766400000000,
 };
 
 const validClaim = { id: "cl_01", text: "node:sqlite is still marked experimental." };
@@ -128,6 +131,20 @@ describe("evidence, claim and citation contracts", () => {
 
   it("refuses a fractional offset, because citations are resolved by it", () => {
     expect(parseEvidence({ ...validEvidence, offset: 12.5 }).ok).toBe(false);
+  });
+
+  it("lets evidence say the source never stated a publication time", () => {
+    expect(parseEvidence({ ...validEvidence, publishedAt: null }).ok).toBe(true);
+    expect(parseEvidence({ ...validEvidence, publishedAt: -1 }).ok).toBe(false);
+  });
+
+  it("refuses evidence that does not say which document it was read from", () => {
+    const withoutDocument: Record<string, unknown> = { ...validEvidence };
+    delete withoutDocument["documentId"];
+    const parsed = parseEvidence(withoutDocument);
+
+    expect(parsed.ok).toBe(false);
+    expect(fieldPath(parsed)).toBe("documentId");
   });
 
   it("accepts a claim and a citation edge between claim and evidence", () => {

@@ -9,10 +9,13 @@ import { parseWithSchema } from "./parse.js";
 export const EvidenceSchema = z
   .object({
     id: z.string().min(1),
+    documentId: z.string().min(1),
     url: z.url(),
     quote: z.string().min(1),
     offset: z.number().int().nonnegative(),
     contentHash: z.string().min(1),
+    publishedAt: z.number().int().nonnegative().nullable(),
+    fetchedAt: z.number().int().nonnegative(),
   })
   .strict() satisfies z.ZodType<Evidence>;
 
