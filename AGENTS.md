@@ -15,11 +15,11 @@ Single-context: one `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/a
 ## Build and verify
 
 - `pnpm install` — requires Node `>=22.23.0`. The gate is `engineStrict: true` in `pnpm-workspace.yaml`; `.npmrc engine-strict=true` alone only produces a warning on pnpm 12.
-- `pnpm build` — `tsc -p tsconfig.build.json` per package, run topologically by `pnpm -r`. Packages resolve `@msa/core` through its `exports` to `packages/core/dist`, so core must be built first; the `-r` order guarantees it.
-- `pnpm typecheck` — one root `tsconfig.json` whose `paths` point at `src`, so it works without a prior build.
-- `pnpm lint` — ESLint flat config with type-aware rules via `projectService`.
+- `pnpm build` — `pnpm -r` in topological order. Apps run `tsc -p tsconfig.build.json`; `packages/core` runs `tsc -b tsconfig.build.json`, a project-reference graph with one composite project per layer (`packages/core/<layer>.tsconfig.json`), so a layer importing upward fails the build with `TS6307`. Packages resolve `@msa/core` through its `exports` to `packages/core/dist`.
+- `pnpm typecheck` — one root `tsconfig.json` whose `paths` point at `src`, so it works without a prior build. It checks types but not layer direction; the build does.
+- `pnpm lint` — ESLint flat config with type-aware rules via `projectService`, plus the per-layer `no-restricted-imports` rules that encode docs/adr/0003.
 - `pnpm test` — behaviour tests. Run `pnpm build` first: the CLI test spawns `apps/cli/dist/index.js`.
-- `pnpm negative` — guard suite: strictness fixture, package contract, dependency whitelist.
+- `pnpm negative` — guard suite: strictness fixture, package contract and dependency whitelist, no-throw scan, and the boundary probes that actually run `eslint` and `tsc -b` on a deliberately illegal import. Needs a prior `pnpm build` for the deep-import check.
 - `pnpm audit` — production dependencies only.
 
 ## Toolchain pins

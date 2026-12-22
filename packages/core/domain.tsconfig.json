@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src/domain",
+    "outDir": "dist/domain",
+    "tsBuildInfoFile": "dist/domain/.tsbuildinfo"
+  },
+  "include": ["src/domain/**/*.ts"]
+}

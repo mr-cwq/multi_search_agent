@@ -1,8 +1,11 @@
 {
-  "extends": "../../tsconfig.base.json",
-  "compilerOptions": {
-    "rootDir": "src",
-    "outDir": "dist"
-  },
-  "include": ["src/**/*.ts"]
+  "files": [],
+  "references": [
+    { "path": "./domain.tsconfig.json" },
+    { "path": "./contracts.tsconfig.json" },
+    { "path": "./application.tsconfig.json" },
+    { "path": "./observability.tsconfig.json" },
+    { "path": "./adapters.tsconfig.json" },
+    { "path": "./index.tsconfig.json" }
+  ]
 }

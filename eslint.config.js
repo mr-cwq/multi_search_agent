@@ -1,5 +1,77 @@
 import tseslint from "typescript-eslint";
 
+/**
+ * The six modules of `packages/core` plus the cross-cutting `observability`
+ * layer. Each entry lists the layers above it and the npm packages it may not
+ * import; see docs/adr/0003-module-boundaries.md.
+ */
+const LAYERS = [
+  {
+    layer: "domain",
+    forbiddenLayers: ["contracts", "application", "ports", "adapters", "pipeline", "observability"],
+    allowedPackages: [],
+  },
+  {
+    layer: "contracts",
+    forbiddenLayers: ["application", "ports", "adapters", "pipeline", "observability"],
+    allowedPackages: ["zod"],
+  },
+  {
+    layer: "application",
+    forbiddenLayers: ["ports", "adapters", "pipeline", "observability"],
+    allowedPackages: [],
+  },
+  {
+    layer: "observability",
+    forbiddenLayers: ["application", "ports", "adapters", "pipeline"],
+    allowedPackages: [],
+  },
+  {
+    layer: "ports",
+    forbiddenLayers: ["adapters", "pipeline"],
+    allowedPackages: [],
+  },
+  {
+    layer: "adapters",
+    forbiddenLayers: ["pipeline"],
+    allowedPackages: ["jsonc-parser", "pino", "zod"],
+  },
+  {
+    layer: "pipeline",
+    forbiddenLayers: [],
+    allowedPackages: ["jsonc-parser", "pino", "zod"],
+  },
+];
+
+const KNOWN_PACKAGES = ["fastify", "jsonc-parser", "pino", "zod"];
+
+function restrictedFor(layer) {
+  const imports = layer.forbiddenLayers.flatMap((forbidden) => [
+    `**/${forbidden}/*`,
+    `**/${forbidden}/**`,
+    `@msa/core/${forbidden}`,
+    `@msa/core/${forbidden}/*`,
+  ]);
+
+  return [
+    {
+      group: imports,
+      message: `${layer.layer} may only depend on the layers below it`,
+    },
+    {
+      group: KNOWN_PACKAGES.filter((name) => !layer.allowedPackages.includes(name)),
+      message: `${layer.layer} may only depend on ${layer.allowedPackages.join(", ") || "no npm package"}`,
+    },
+  ];
+}
+
+const layerRules = LAYERS.map((layer) => ({
+  files: [`packages/core/src/${layer.layer}/**/*.ts`],
+  rules: {
+    "no-restricted-imports": ["error", { patterns: restrictedFor(layer) }],
+  },
+}));
+
 export default tseslint.config(
   {
     ignores: ["**/dist/**", "**/node_modules/**", "coverage/**", "eslint.config.js"],
@@ -17,6 +89,24 @@ export default tseslint.config(
     rules: {
       "@typescript-eslint/no-floating-promises": "error",
       "@typescript-eslint/consistent-type-imports": "error",
+    },
+  },
+  ...layerRules,
+  {
+    // Callers reach core through its published entry, never through a deep path.
+    files: ["apps/*/src/**/*.ts", "apps/*/test/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@msa/core/*", "**/packages/core/src/**", "**/packages/core/dist/**"],
+              message: "import @msa/core, not a path inside it",
+            },
+          ],
+        },
+      ],
     },
   },
 );

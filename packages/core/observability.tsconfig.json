@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src/observability",
+    "outDir": "dist/observability",
+    "tsBuildInfoFile": "dist/observability/.tsbuildinfo"
+  },
+  "include": ["src/observability/**/*.ts"],
+  "references": [
+    { "path": "./domain.tsconfig.json" },
+    { "path": "./contracts.tsconfig.json" }
+  ]
+}
