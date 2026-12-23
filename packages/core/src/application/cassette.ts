@@ -153,6 +153,7 @@ export function recordingFetcher(
  */
 export async function recordRetrieval(
   question: string,
+  queries: readonly string[] | undefined,
   deps: RetrieveDeps,
   collector: CassetteCollector,
   options: RetrievalOptions = {},
@@ -161,6 +162,7 @@ export async function recordRetrieval(
 
   const run = await retrieve(
     question,
+    queries,
     { ...deps, fetcher: recordingFetcher(deps.fetcher, collector) },
     options,
   );

@@ -109,7 +109,7 @@ describe("the regression set", () => {
           throw new Error(loaded.error.message);
         }
 
-        const run = await retrieve(spec.question, replayRig(loaded.value).deps);
+        const run = await retrieve(spec.question, spec.queries, replayRig(loaded.value).deps);
 
         if (!run.ok) {
           throw new Error(`${run.error.code}: ${run.error.message}`);
@@ -217,7 +217,7 @@ describe("the regression set", () => {
       // of those sentences from the page it came from. Deriving the deletion from
       // the replay keeps the case true when the corpus text changes; hard-coding a
       // sentence would make it a test of the corpus.
-      const run = await retrieve(spec.question, replayRig(loaded.value).deps);
+      const run = await retrieve(spec.question, spec.queries, replayRig(loaded.value).deps);
 
       if (!run.ok) {
         throw new Error(`${run.error.code}: ${run.error.message}`);
@@ -303,8 +303,8 @@ describe("the regression set", () => {
         throw new Error(loaded.error.message);
       }
 
-      const first = await retrieve(spec.question, replayRig(loaded.value).deps);
-      const second = await retrieve(spec.question, replayRig(loaded.value).deps);
+      const first = await retrieve(spec.question, spec.queries, replayRig(loaded.value).deps);
+      const second = await retrieve(spec.question, spec.queries, replayRig(loaded.value).deps);
 
       if (!first.ok || !second.ok) {
         throw new Error("a replay of a committed cassette failed");
@@ -360,6 +360,37 @@ describe("the regression set", () => {
 
     if (!explained.ok) {
       throw new Error(`a floor of 5 with a why was refused: ${explained.error.message}`);
+    }
+  });
+
+  it("refuses a question with no queries to follow", () => {
+    // `queries` is the set's stand-in for a plan. A question without one would
+    // still replay — through the rewriter — so nothing downstream would fail; the
+    // set would simply stop measuring the plan path while claiming to.
+    const raw = JSON.parse(readFileSync(join(ROOT, "eval", "regression.json"), "utf8")) as {
+      questions: Record<string, unknown>[];
+    };
+
+    const question = raw.questions[0];
+
+    if (question === undefined) {
+      throw new Error("the regression set is empty");
+    }
+
+    const withoutQueries: Record<string, unknown> = Object.fromEntries(
+      Object.entries(question).filter(([key]) => key !== "queries"),
+    );
+
+    for (const doctored of [withoutQueries, { ...question, queries: [] }, { ...question, queries: ["  "] }]) {
+      const refused = parseRegression({ ...raw, questions: [doctored] });
+
+      if (refused.ok) {
+        throw new Error(`accepted a question whose queries are ${JSON.stringify(doctored["queries"])}`);
+      }
+
+      if (!refused.error.message.includes("queries")) {
+        throw new Error(`the refusal does not name the field: ${refused.error.message}`);
+      }
     }
   });
 });

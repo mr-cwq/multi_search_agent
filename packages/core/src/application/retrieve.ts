@@ -31,8 +31,14 @@ import { NO_RETRIEVAL_METRICS } from "./retrieval-metrics.js";
 import type { RetrievalMetrics } from "./retrieval-metrics.js";
 
 /**
- * One question, read: rewrite → search → select → fetch → extract → chunk →
- * drop near-duplicates → store.
+ * One question, read: (queries | rewrite) → search → select → fetch → extract →
+ * chunk → drop near-duplicates → store.
+ *
+ * **Whose queries these are is the caller's choice.** A run that planned its
+ * search hands the plan's sub-queries in as `queries` and they are searched
+ * verbatim, in order, with the rewriter never consulted — the plan owns the
+ * queries (ADR-0011). A caller with no plan passes nothing (or an empty list) and
+ * the deterministic rewriter answers, which is exactly what S1 did.
  *
  * The order of the legs is the design, so it is worth stating why each one sits
  * where it does.
@@ -174,6 +180,7 @@ function pageIngestOf(kept: Kept): PageIngest {
 
 export async function retrieve(
   question: string,
+  queries: readonly string[] | undefined,
   deps: RetrieveDeps,
   options: RetrievalOptions = {},
 ): Promise<Result<Retrieval, AppError>> {
@@ -184,10 +191,17 @@ export async function retrieve(
     return err(cancelled());
   }
 
-  const queries = deps.rewriter.rewrite(question);
+  // The plan's queries, or the rewriter's. Decided once, here, so there is no
+  // path through this function that consults both or neither. The plan's list is
+  // copied: the `Retrieval` outlives this call and reports what it searched, so it
+  // must own the list rather than alias one a caller may still hold.
+  const asked =
+    queries !== undefined && queries.length > 0
+      ? ok<readonly string[]>([...queries])
+      : deps.rewriter.rewrite(question);
 
-  if (!queries.ok) {
-    return queries;
+  if (!asked.ok) {
+    return asked;
   }
 
   // The search leg. A failed query is one query's loss, not the run's: the other
@@ -196,7 +210,7 @@ export async function retrieve(
   let failures = 0;
   let firstFailure: AppError | null = null;
 
-  for (const query of queries.value) {
+  for (const query of asked.value) {
     if (aborted(signal)) {
       return err(cancelled());
     }
@@ -222,7 +236,7 @@ export async function retrieve(
     hits.push(...found.value);
   }
 
-  if (everyQueryFailed(queries.value.length, failures, hits.length) && firstFailure !== null) {
+  if (everyQueryFailed(asked.value.length, failures, hits.length) && firstFailure !== null) {
     return err(firstFailure);
   }
 
@@ -347,7 +361,7 @@ export async function retrieve(
 
   return ok({
     question,
-    queries: queries.value,
+    queries: asked.value,
     documents: stored.value.documents,
     evidence: stored.value.evidence,
     skips,

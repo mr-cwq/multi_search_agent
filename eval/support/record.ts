@@ -101,7 +101,7 @@ export async function recordQuestion(
       hash: sha256Hex,
     };
 
-    const recorded = await recordRetrieval(spec.question, deps, collector);
+    const recorded = await recordRetrieval(spec.question, spec.queries, deps, collector);
 
     if (!recorded.ok) {
       return recorded;

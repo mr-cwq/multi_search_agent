@@ -127,7 +127,7 @@ export async function evaluate(
   }
 
   const rig = replayRig(loaded.value);
-  const run = await retrieve(spec.question, rig.deps);
+  const run = await retrieve(spec.question, spec.queries, rig.deps);
 
   if (!run.ok) {
     return failed(spec, [`run: ${run.error.code}: ${run.error.message}`]);

@@ -75,8 +75,17 @@ live corpus site that must stay silent and a `fetch` that throws.
 ## The set
 
 `regression.json` holds ten questions across six kinds — fact, multi-hop, recency,
-chinese, english, robots-sensitive — each with four sources, `minEvidence` 8,
-`minFetchSuccessRate` 0.8 and `maxAvgPageBytes` 2 MiB.
+chinese, english, robots-sensitive — each with four sources, a `queries` list,
+`minEvidence` 8, `minFetchSuccessRate` 0.8 and `maxAvgPageBytes` 2 MiB.
+
+`queries` is the set's stand-in for a plan. `retrieve` follows it verbatim and in
+order, and never asks the deterministic rewriter, so the replay exercises the path
+a planned run takes rather than the fallback (ADR-0011). It is required, not
+optional: a question that omitted it would still replay — through the rewriter —
+and would silently stop measuring the plan while still reporting a pass. The
+queries are also what a cassette is keyed by (`search.json` indexes provider
+exchanges by request URL, `q=` included), which is why editing one means
+re-recording that question instead of editing a file.
 
 A question may lower `minEvidence` only with a `why`; `parseRegression` refuses a
 lowered floor that does not explain itself, because a quietly lowered bar is
@@ -157,6 +166,6 @@ pages change — which is why the committed set is the authored corpus.
 ## Adding a question
 
 1. Add the page(s) to `corpus/`, if the existing eight do not cover the topic.
-2. Add an entry to `regression.json` with its `sources` and floors.
+2. Add an entry to `regression.json` with its `queries`, `sources` and floors.
 3. `pnpm eval:seed` — this writes `cassettes/<id>/` and prints the counts.
 4. `pnpm test:eval` — every question, including the new one, must pass.

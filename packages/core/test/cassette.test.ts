@@ -368,7 +368,7 @@ describe("recording and replaying one question", () => {
           hash: sha256Hex,
         };
 
-        const recorded = await recordRetrieval("what did node 22 change about sqlite storage", deps, collector);
+        const recorded = await recordRetrieval("what did node 22 change about sqlite storage", undefined, deps, collector);
 
         assert.equal(recorded.ok, true, recorded.ok ? "" : `${recorded.error.code}: ${recorded.error.message}`);
         if (!recorded.ok) {
@@ -415,7 +415,7 @@ describe("recording and replaying one question", () => {
           clock: { now: () => loaded.value.recordedAt, sleep: () => Promise.resolve(false) },
         };
 
-        const replayed = await retrieve("what did node 22 change about sqlite storage", replayDeps);
+        const replayed = await retrieve("what did node 22 change about sqlite storage", undefined, replayDeps);
 
         assert.equal(replayed.ok, true, replayed.ok ? "" : `${replayed.error.code}: ${replayed.error.message}`);
         if (!replayed.ok) {
@@ -433,6 +433,113 @@ describe("recording and replaying one question", () => {
           expected.documents.slice().sort(),
         );
         assert.equal(replayed.value.fetches.succeeded, 1, "the cassette answered the fetch");
+      } finally {
+        await site.close();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+    30_000,
+  );
+
+  it(
+    "records a plan's queries, so the plan replays without a rewriter",
+    async () => {
+      const site = await startFixtureSite();
+      const dir = mkdtempSync(join(tmpdir(), "msa-cassette-plan-"));
+
+      try {
+        const origin = `http://127.0.0.1:${String(site.port)}`;
+        const pageUrl = `${origin}${RETRIEVAL_ROUTES.primary}`;
+        const resolve = hopResolver(site);
+        const port = createUndiciFetchPort({ resolve });
+        const collector = createCassetteCollector();
+        const braveBody = {
+          web: {
+            results: [
+              { url: pageUrl, title: "sqlite storage", description: "what node 22 changed" },
+            ],
+          },
+        };
+        const deps: RetrieveDeps = {
+          rewriter: createDeterministicRewriter(),
+          search: createBraveSearchPort({
+            apiKey: CASSETTE_API_KEY,
+            json: recordingJsonFetch(
+              (): Promise<{ status: number; body: unknown }> =>
+                Promise.resolve({ status: 200, body: braveBody }),
+              collector,
+            ),
+          }),
+          resolve,
+          fetcher: {
+            fetch: (target, signal) =>
+              fetchPage(port, target, signal === undefined ? {} : { signal }),
+          },
+          extractor: createReadabilityExtractor(),
+          store: createMemoryEvidenceStore(),
+          clock: createFakeClock(),
+          hash: sha256Hex,
+        };
+
+        // Two queries, neither of them a rewrite of the question: if the recorder
+        // ever falls back to the rewriter, this cassette stops being replayable.
+        const queries = ["node sqlite storage", "sqlite storage benchmarks"] as const;
+        const recorded = await recordRetrieval(
+          "what did node 22 change about sqlite storage",
+          queries,
+          deps,
+          collector,
+        );
+
+        assert.equal(recorded.ok, true, recorded.ok ? "" : `${recorded.error.code}: ${recorded.error.message}`);
+        if (!recorded.ok) {
+          return;
+        }
+
+        const { cassette } = recorded.value;
+
+        assert.deepEqual(recorded.value.retrieval.queries, queries);
+        assert.equal(cassette.exchanges.length, queries.length, "one exchange per planned query");
+
+        const asked = cassette.exchanges.map((exchange) => new URL(exchange.url).searchParams.get("q"));
+
+        assert.deepEqual(asked, queries, "the plan's queries are what the cassette is keyed by");
+
+        openCassetteStore(dir).save(cassette, expectedRunOf(recorded.value.retrieval, sha256Hex));
+
+        const loaded = openCassetteStore(dir).load();
+
+        assert.equal(loaded.ok, true);
+        if (!loaded.ok) {
+          return;
+        }
+
+        const replayed = await retrieve(
+          "what did node 22 change about sqlite storage",
+          queries,
+          {
+            rewriter: {
+              rewrite: () => {
+                throw new Error("a plan replays without a rewriter");
+              },
+            },
+            search: createCassetteSearchPort(loaded.value),
+            resolve: replayResolve(),
+            fetcher: replayFetcher(loaded.value),
+            extractor: createReadabilityExtractor(),
+            store: createMemoryEvidenceStore(),
+            clock: { now: () => loaded.value.recordedAt, sleep: () => Promise.resolve(false) },
+            hash: sha256Hex,
+          },
+        );
+
+        assert.equal(replayed.ok, true, replayed.ok ? "" : `${replayed.error.code}: ${replayed.error.message}`);
+        if (!replayed.ok) {
+          return;
+        }
+
+        assert.deepEqual(replayed.value.queries, queries);
+        assert.equal(replayed.value.evidence.length, recorded.value.retrieval.evidence.length);
       } finally {
         await site.close();
         rmSync(dir, { recursive: true, force: true });

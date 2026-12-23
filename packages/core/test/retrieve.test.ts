@@ -164,7 +164,7 @@ describe("retrieving one question", () => {
       const rig = await harness();
 
       try {
-        const run = await retrieve("what did node 22 change about sqlite storage", rig.deps);
+        const run = await retrieve("what did node 22 change about sqlite storage", undefined, rig.deps);
 
         assert.equal(run.ok, true, run.ok ? "" : `${run.error.code}: ${run.error.message}`);
         if (!run.ok) {
@@ -247,6 +247,7 @@ describe("retrieving one question", () => {
       try {
         const run = await retrieve(
           "what did node 22 change about sqlite storage",
+          undefined,
           rig.deps,
           { signal: controller.signal },
         );
@@ -274,6 +275,112 @@ describe("retrieving one question", () => {
         }
       } finally {
         await rig.close();
+      }
+    },
+    30_000,
+  );
+});
+
+describe("retrieving on the plan's queries", () => {
+  /**
+   * A harness that says which query it was asked, and a rewriter that counts its
+   * own use: the whole claim of the ticket is "the plan's queries are used and the
+   * rewriter is not consulted", so both have to be observable from outside.
+   */
+  async function planHarness(): Promise<{
+    readonly rig: Harness;
+    readonly asked: string[];
+    rewrites(): number;
+    close(): Promise<void>;
+  }> {
+    const rig = await harness();
+    const asked: string[] = [];
+    let rewrites = 0;
+
+    const search = rig.deps.search;
+
+    return {
+      rig: {
+        ...rig,
+        deps: {
+          ...rig.deps,
+          rewriter: {
+            rewrite: (question) => {
+              rewrites += 1;
+
+              return createDeterministicRewriter().rewrite(question);
+            },
+          },
+          search: {
+            search: (query, options) => {
+              asked.push(query);
+
+              return search.search(query, options);
+            },
+          },
+        },
+      },
+      asked,
+      rewrites: () => rewrites,
+      close: () => rig.close(),
+    };
+  }
+
+  it(
+    "searches the queries it was given, in order, and never asks the rewriter",
+    async () => {
+      const planned = await planHarness();
+
+      try {
+        // A plan's queries are not a rewrite of the question: no angle is derived
+        // from it, and the first one is deliberately not the bare subject.
+        const queries = ["sqlite fts5 bm25 ranking", "sqlite fts5 phrase offset"] as const;
+        const run = await retrieve(
+          "how does sqlite fts5 rank a match",
+          queries,
+          planned.rig.deps,
+        );
+
+        assert.equal(run.ok, true, run.ok ? "" : `${run.error.code}: ${run.error.message}`);
+        if (!run.ok) {
+          return;
+        }
+
+        assert.deepEqual(run.value.queries, queries, "the plan's queries are the ones reported");
+        assert.deepEqual(planned.asked, queries, "and the ones searched, in that order");
+        assert.equal(planned.rewrites(), 0, "the rewriter was not consulted at all");
+      } finally {
+        await planned.close();
+      }
+    },
+    30_000,
+  );
+
+  it(
+    "falls back to the rewriter when there are no queries to follow",
+    async () => {
+      for (const absent of [undefined, [] as readonly string[]]) {
+        const planned = await planHarness();
+
+        try {
+          const run = await retrieve("what did node 22 change about sqlite storage", absent, planned.rig.deps);
+
+          assert.equal(run.ok, true, run.ok ? "" : `${run.error.code}: ${run.error.message}`);
+          if (!run.ok) {
+            return;
+          }
+
+          const expected = createDeterministicRewriter().rewrite("what did node 22 change about sqlite storage");
+
+          assert.equal(expected.ok, true);
+          if (expected.ok) {
+            assert.deepEqual(run.value.queries, expected.value, "the rewrite is the S1 behaviour");
+            assert.deepEqual(planned.asked, expected.value, "and it was searched the same way");
+          }
+          assert.equal(planned.rewrites(), 1, `the rewriter ran once for ${JSON.stringify(absent)}`);
+        } finally {
+          await planned.close();
+        }
       }
     },
     30_000,

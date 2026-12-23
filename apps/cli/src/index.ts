@@ -379,6 +379,7 @@ async function evalRecordCommand(values: Values): Promise<number> {
 
   const recorded = await recordRetrieval(
     question,
+    undefined,
     createLiveRetrieval({ apiKey: key.value, collector }),
     collector,
   );

@@ -72,7 +72,7 @@ function selectQuestions(questions: readonly QuestionSpec[]): readonly QuestionS
 async function liveRun(question: string, key: string): Promise<{ run: Retrieval; bytes: ReturnType<typeof measuringMetrics>["bytes"] }> {
   const measured = measuringMetrics();
   const deps = createLiveRetrieval({ apiKey: key, metrics: measured.metrics });
-  const run = await retrieve(question, deps);
+  const run = await retrieve(question, undefined, deps);
 
   if (!run.ok) {
     throw new Error(`${run.error.code}: ${run.error.message}`);

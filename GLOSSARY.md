@@ -29,11 +29,11 @@ Run 流水线中的一个执行节点，有明确输入、输出与失败语义�
 _Avoid_: Stage, Node, Phase
 
 **Retrieval Round**:
-一次完整的"检索 → 抓取 → 抽取"循环；Run 包含一到多轮，第二轮由证据是否充足触发。S1 里一轮就是 `retrieve(question, deps)` 的一次调用，产出 `Retrieval`（documents / evidence / skips）。
+一次完整的"检索 → 抓取 → 抽取"循环；Run 包含一到多轮，第二轮由证据是否充足触发。S1 里一轮就是 `retrieve(question, deps)` 的一次调用，产出 `Retrieval`（documents / evidence / skips）。S2 起一轮是 `retrieve(question, queries, deps)`：`queries` 非空时按序原样检索、不碰 rewriter，为空或省略时才退回确定性改写（见 ADR-0011）。
 _Avoid_: Iteration, Loop, Pass
 
 **Query Rewrite**:
-把一个研究问题展开成若干子查询的一步确定性变换，产出用于检索的查询串；它本身不是证据。
+把一个研究问题展开成若干子查询的一步确定性变换，产出用于检索的查询串；它本身不是证据。S2 起它是退化路径：子查询本应由 Plan 产出，只有 Plan 拿不到合法 schema 时它才顶上，并记一条 `run.degraded`。
 _Avoid_: Expansion, Paraphrase, Reformulation
 
 **Degrade**:

@@ -31,6 +31,13 @@ export interface QuestionSpec {
   readonly id: string;
   readonly question: string;
   readonly kind: QuestionKind;
+  /**
+   * The sub-queries the question is searched with — the set's stand-in for a
+   * plan. Required: the eval measures `retrieve` following a plan, and a question
+   * that fell back to the rewriter would be measuring the old path while looking
+   * identical in the report.
+   */
+  readonly queries: readonly string[];
   readonly minEvidence: number;
   /** Required whenever `minEvidence` is below the set's default. */
   readonly why?: string;
@@ -146,10 +153,34 @@ function parseQuestion(
     return err(appError("E_INPUT_INVALID_VALUE", `${where}.sources is not a non-empty array`));
   }
 
+  const queries = object.value["queries"];
+
+  if (!Array.isArray(queries) || queries.length === 0) {
+    return err(appError("E_INPUT_INVALID_VALUE", `${where}.queries is not a non-empty array`));
+  }
+
+  const asked: string[] = [];
+  for (const [at, query] of queries.entries()) {
+    const parsed = asString(query, `${where}.queries[${String(at)}]`);
+
+    if (!parsed.ok) {
+      return parsed;
+    }
+
+    // A blank query is not a small query: it spends a search exchange and asks
+    // the provider nothing, so it would quietly weaken the recording.
+    if (parsed.value.trim() === "") {
+      return err(appError("E_INPUT_INVALID_VALUE", `${where}.queries[${String(at)}] is blank`));
+    }
+
+    asked.push(parsed.value);
+  }
+
   return ok({
     id: id.value,
     question: question.value,
     kind: kind.value as QuestionKind,
+    queries: asked,
     minEvidence: minEvidence.value,
     ...(typeof why === "string" ? { why } : {}),
     minFetchSuccessRate: rate.value,
