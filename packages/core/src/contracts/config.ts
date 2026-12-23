@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { appError } from "../domain/errors.js";
 import type { AppError } from "../domain/errors.js";
+import type { PricingOverrides } from "../domain/pricing.js";
 import { err, ok } from "../domain/result.js";
 import type { Result } from "../domain/result.js";
 
@@ -13,6 +14,8 @@ export type LogLevel = (typeof LOG_LEVELS)[number];
  * The effective configuration of one process. `apiKey` is the only secret and
  * it is `null` unless the environment supplied it.
  */
+
+
 export interface Config {
   readonly configVersion: 1;
   readonly baseUrl: string;
@@ -20,6 +23,13 @@ export interface Config {
   readonly logLevel: LogLevel;
   readonly dataDir: string;
   readonly budgetUsd: number;
+  /**
+   * Empty unless the config file restated a price (ADR-0009). A restatement may
+   * not introduce a model: a price an environment can invent is a budget check an
+   * environment can defeat, so an unknown name is refused where the table is
+   * built (`pricingOf`), not silently carried here.
+   */
+  readonly pricing: PricingOverrides;
   readonly apiKey: string | null;
 }
 
@@ -30,6 +40,7 @@ export const CONFIG_DEFAULTS = {
   logLevel: "info",
   dataDir: ".msa",
   budgetUsd: 0.3,
+  pricing: {},
   apiKey: null,
 } as const satisfies Config;
 
@@ -44,6 +55,18 @@ export type ConfigField = (typeof CONFIG_FIELDS)[number];
  * (secrets come from the environment only), which is why it stays declared
  * rather than rejected as an unknown key.
  */
+const PricingOverrideSchema = z
+  .record(
+    z.string().min(1),
+    z
+      .object({
+        inputMicroUsdPer1kTokens: z.number().int().nonnegative().optional(),
+        outputMicroUsdPer1kTokens: z.number().int().nonnegative().optional(),
+      })
+      .strict(),
+  )
+  .describe("unit prices, in micro dollars per 1000 tokens, for models the price list already carries");
+
 export const ConfigFileSchema = z
   .object({
     configVersion: z.literal(1),
@@ -52,6 +75,7 @@ export const ConfigFileSchema = z
     logLevel: z.enum(LOG_LEVELS).optional(),
     dataDir: z.string().min(1).optional(),
     budgetUsd: z.number().positive().optional(),
+    pricing: PricingOverrideSchema.optional(),
     apiKey: z.string().optional(),
   })
   .strict();
@@ -66,6 +90,7 @@ export const ConfigSchema = z
     logLevel: z.enum(LOG_LEVELS),
     dataDir: z.string().min(1),
     budgetUsd: z.number().positive(),
+    pricing: PricingOverrideSchema,
     apiKey: z.string().min(1).nullable(),
   })
   .strict() satisfies z.ZodType<Config>;

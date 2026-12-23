@@ -124,3 +124,42 @@ describe("config file failures", () => {
     }
   });
 });
+
+describe("pricing overrides in the config file", () => {
+  it("restates a unit price the price list already carries", () => {
+    const loaded = load({
+      file: fileWith({
+        configVersion: 1,
+        pricing: { "gpt-4o-mini": { inputMicroUsdPer1kTokens: 300 } },
+      }),
+    });
+
+    expect(loaded.ok, loaded.ok ? "" : `${loaded.error.code}: ${loaded.error.message}`).toBe(true);
+    if (loaded.ok) {
+      expect(loaded.value.pricing).toEqual({ "gpt-4o-mini": { inputMicroUsdPer1kTokens: 300 } });
+    }
+  });
+
+  it("carries no override when the file has none", () => {
+    const loaded = load({ file: fileWith({ configVersion: 1 }) });
+
+    expect(loaded.ok && loaded.value.pricing).toEqual({});
+  });
+});
+
+describe("a price a config file may not state", () => {
+  it("refuses a model the price list does not carry, at load rather than at settlement", () => {
+    const loaded = load({
+      file: fileWith({
+        configVersion: 1,
+        pricing: { "gpt-5-nano": { inputMicroUsdPer1kTokens: 1 } },
+      }),
+    });
+
+    expect(loaded.ok).toBe(false);
+    if (!loaded.ok) {
+      expect(loaded.error.code).toBe("E_INPUT_INVALID_VALUE");
+      expect(loaded.error.message).toContain("gpt-5-nano");
+    }
+  });
+});

@@ -116,6 +116,8 @@ export const DEGRADE_REASONS = [
   "evidence_truncated",
   /** Not even the reserve could pay for synthesis, so the draft is a list (ADR-0013). */
   "no_budget_for_synthesis",
+  /** The report cost more than its reserve; the difference is in the ledger (ADR-0013). */
+  "budget_overrun",
 ] as const;
 
 export type DegradeReason = (typeof DEGRADE_REASONS)[number];

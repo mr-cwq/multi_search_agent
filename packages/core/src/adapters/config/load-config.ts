@@ -3,10 +3,11 @@ import type { ParseError } from "jsonc-parser";
 
 import { appError } from "../../domain/errors.js";
 import type { AppError } from "../../domain/errors.js";
+import { pricingOf } from "../../domain/pricing.js";
 import { err, ok } from "../../domain/result.js";
 import type { Result } from "../../domain/result.js";
 import { CONFIG_DEFAULTS, CONFIG_FIELDS, ConfigFileSchema, ConfigSchema } from "../../contracts/config.js";
-import type { Config, ConfigField } from "../../contracts/config.js";
+import type { Config, ConfigField, ConfigFile } from "../../contracts/config.js";
 import { issuePath } from "../../contracts/parse.js";
 
 export interface ConfigFileText {
@@ -93,7 +94,7 @@ function describeFileFailure(file: ConfigFileText, issues: string, where: string
   });
 }
 
-function readFileValues(file: ConfigFileText): Result<Readonly<Record<string, unknown>>, AppError> {
+function readFileValues(file: ConfigFileText): Result<ConfigFile, AppError> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(file.text);
@@ -128,7 +129,7 @@ function readNumber(field: ConfigField, value: string | number): Result<number, 
  * exception: `apiKey` is read from the environment and nowhere else.
  */
 export function loadConfig(sources: ConfigSources): Result<Config, AppError> {
-  let fileValues: Readonly<Record<string, unknown>> = {};
+  let fileValues: Partial<ConfigFile> = {};
   if (sources.file !== null) {
     const read = readFileValues(sources.file);
     if (!read.ok) {
@@ -157,6 +158,10 @@ export function loadConfig(sources: ConfigSources): Result<Config, AppError> {
     logLevel: provided.logLevel ?? CONFIG_DEFAULTS.logLevel,
     dataDir: provided.dataDir ?? CONFIG_DEFAULTS.dataDir,
     budgetUsd: budget.value,
+    // Prices may only come from the file: a flag is a shell history entry and an
+    // environment variable is a deployment accident, but a restated unit price is
+    // an accounting decision that belongs in the reviewed config (ADR-0009).
+    pricing: fileValues.pricing ?? {},
     apiKey: fromEnv(sources.env, "apiKey") ?? null,
   };
 
@@ -171,6 +176,14 @@ export function loadConfig(sources: ConfigSources): Result<Config, AppError> {
         { key: where },
       ),
     );
+  }
+
+  // A price override is checked here, where a person can still see the file name
+  // and fix it, rather than at the first settlement of a run that has already
+  // spent money. The table itself is built by the caller from `config.pricing`.
+  const prices = pricingOf(validated.data.pricing);
+  if (!prices.ok) {
+    return prices;
   }
 
   return ok(validated.data);

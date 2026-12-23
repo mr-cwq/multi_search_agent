@@ -159,8 +159,16 @@ _Avoid_: Mock run, Offline mode, Simulation
 _Avoid_: Result, Artifact, Payload, Value
 
 **Report Reserve**:
-`synthesize` 的专用预算，在 `plan` 之后就从可花费余额里划出，后续轮次不能动用。它让「预算触顶」与「必须交出报告」两件事同时成立；连准备金都放不下的 Run 退化为清单式草稿。
+`synthesize` 的专用预算，在 `plan` 之后就从可花费余额里划出，后续轮次不能动用。它让「预算触顶」与「必须交出报告」两件事同时成立；连准备金都放不下的 Run 退化为清单式草稿。实际花超了不打断、不吞掉：差额从可花费余额扣成负数，并记一条 `run.degraded{reason: "budget_overrun"}`。
 _Avoid_: Buffer, Slack, Emergency fund
+
+**Micro USD**:
+预算与计费的唯一累计单位，1 USD = 1_000_000。价目表按「每 1000 token 多少微美元」写（单价本身是整数），每次结算按分段取整到整微美元；对外只在输出时折算成 `cost_usd` 六位小数，由整数拼字符串生成，不做浮点除法。
+_Avoid_: Cents, Fractional dollars, Float money
+
+**Pricing Version**:
+结算时随 `step.ended` 一起落库的价目表版本，回答「这笔钱是按哪一版单价算的」。基础版本是 `domain/pricing.ts` 里的常量；配置覆盖单价后版本必须随之变形（`<基础>+ov(模型=输入/输出;…)`），否则旧账无法重算。未登记的模型不给价、按 `E_INPUT_INVALID_VALUE` 拒绝，绝不按 0 计。
+_Avoid_: Price tag, Rate, Model version
 
 **Scripted LLM**:
 `LlmPort` 的一个一等实现：按脚本顺序返回预先写好的响应，并把消费游标写回脚本文件。它记录的是模型响应而不是网页——与 Cassette 同一思路，因此 `kill` 之后再跑一次，读游标就知道有没有重复计费。

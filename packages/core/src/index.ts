@@ -2,6 +2,8 @@ export * from "./domain/result.js";
 export * from "./domain/errors.js";
 export * from "./domain/status.js";
 export * from "./domain/usage.js";
+export * from "./domain/pricing.js";
+export * from "./domain/budget.js";
 export * from "./domain/canonical-json.js";
 export * from "./domain/step-output.js";
 export * from "./domain/run.js";
