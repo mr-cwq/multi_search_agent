@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CONFIG_DEFAULTS, loadConfig } from "../src/index.js";
+import { CONFIG_DEFAULTS, loadConfig, maskSecrets } from "../src/index.js";
 
 type Sources = {
   readonly flags?: Record<string, string>;
@@ -88,6 +88,66 @@ describe("secrets only ever come from the environment", () => {
     const loaded = load({ flags: { apiKey: "sk-from-flag" } });
 
     expect(loaded.ok && loaded.value.apiKey).toBeNull();
+  });
+});
+
+describe("choosing the model port", () => {
+  it("defaults to the networked one and takes the file's choice", () => {
+    const none = load({});
+    const fromFile = load({ file: fileWith({ configVersion: 1, llm: "scripted" }) });
+
+    expect(none.ok && none.value.llm).toBe("openai");
+    expect(fromFile.ok && fromFile.value.llm).toBe("scripted");
+  });
+
+  it("lets the environment override the file, because a replay is a per-process decision", () => {
+    const loaded = load({
+      env: { MSA_LLM: "scripted" },
+      file: fileWith({ configVersion: 1, llm: "openai" }),
+    });
+
+    expect(loaded.ok && loaded.value.llm).toBe("scripted");
+  });
+
+  it("refuses a kind it does not implement instead of falling back", () => {
+    const loaded = load({ env: { MSA_LLM: "ollama" } });
+
+    expect(loaded.ok).toBe(false);
+    if (!loaded.ok) {
+      expect(loaded.error.code).toBe("E_INPUT_INVALID_VALUE");
+      expect(loaded.error.message).toContain("llm");
+    }
+  });
+
+  it("takes the script path and the model key from the environment only", () => {
+    const loaded = load({
+      env: { MSA_LLM_SCRIPT: "/tmp/script.json", MSA_LLM_API_KEY: "sk-model-1234" },
+      file: fileWith({ configVersion: 1 }),
+    });
+
+    expect(loaded.ok).toBe(true);
+    if (loaded.ok) {
+      expect(loaded.value.llmScript).toBe("/tmp/script.json");
+      expect(loaded.value.llmApiKey).toBe("sk-model-1234");
+    }
+  });
+});
+
+describe("what a masked config prints", () => {
+  it("masks both secrets and leaves nothing else out", () => {
+    const loaded = load({ env: { MSA_API_KEY: "sk-search", MSA_LLM_API_KEY: "sk-model" } });
+
+    expect(loaded.ok).toBe(true);
+    if (!loaded.ok) {
+      return;
+    }
+
+    const shown = maskSecrets(loaded.value);
+
+    expect(shown.apiKey).toBe("***");
+    expect(shown.llmApiKey).toBe("***");
+    expect(JSON.stringify(shown)).not.toContain("sk-search");
+    expect(JSON.stringify(shown)).not.toContain("sk-model");
   });
 });
 

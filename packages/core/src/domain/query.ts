@@ -55,11 +55,28 @@ const TRAILING_PARTICLES = /[吗呢]$/u;
 
 const HAN = /\p{Script=Han}/u;
 
-/** The angles worth asking from, per language. Seven, so a subject plus its angles fills the cap. */
-const DIMENSIONS = {
+/**
+ * The angles worth asking from, per language. Seven, so a subject plus its angles
+ * fills the cap.
+ *
+ * One constant, two readers: this file expands them into queries, and a Plan
+ * (ADR-0011) must name the angle it pursued from the same list, so the model
+ * cannot invent a research dimension the deterministic path has never heard of.
+ */
+export const QUERY_ANGLES = {
   zh: ["定义", "原理", "最新进展", "对比", "优缺点", "数据", "案例"],
   en: ["explained", "how it works", "latest", "comparison", "pros and cons", "data", "case study"],
 } as const;
+
+/** Both languages in one list: the vocabulary a Plan's `dimension` is drawn from. */
+export const ANGLE_TOKENS: readonly string[] = [...QUERY_ANGLES.zh, ...QUERY_ANGLES.en];
+
+/** Whether `value` is one of the angles above — the only check a Plan's dimension needs. */
+export function isAngleToken(value: unknown): value is string {
+  return typeof value === "string" && ANGLE_TOKENS.includes(value);
+}
+
+const DIMENSIONS = QUERY_ANGLES;
 
 function collapse(text: string): string {
   return text.replace(/\s+/gu, " ").trim();

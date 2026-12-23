@@ -11,15 +11,24 @@ export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
 /**
- * The effective configuration of one process. `apiKey` is the only secret and
- * it is `null` unless the environment supplied it.
+ * Which `LlmPort` a run uses. Both are production implementations (ADR-0015):
+ * `openai` dials the network, `scripted` answers from a file and is how a run is
+ * replayed without a key.
  */
+export const LLM_KINDS = ["openai", "scripted"] as const;
 
+export type LlmKind = (typeof LLM_KINDS)[number];
 
+/**
+ * The effective configuration of one process. `apiKey`, `llmApiKey` and
+ * `llmScript` are `null` unless the environment supplied them.
+ */
 export interface Config {
   readonly configVersion: 1;
   readonly baseUrl: string;
   readonly model: string;
+  /** Which model port the run builds. `scripted` is a choice, not a test flag. */
+  readonly llm: LlmKind;
   readonly logLevel: LogLevel;
   readonly dataDir: string;
   readonly budgetUsd: number;
@@ -30,22 +39,30 @@ export interface Config {
    * built (`pricingOf`), not silently carried here.
    */
   readonly pricing: PricingOverrides;
+  /** The search provider's key. Environment only. */
   readonly apiKey: string | null;
+  /** The model provider's key. Environment only. */
+  readonly llmApiKey: string | null;
+  /** The scripted model's file. Environment only: a path is a harness detail. */
+  readonly llmScript: string | null;
 }
 
 export const CONFIG_DEFAULTS = {
   configVersion: 1,
   baseUrl: "https://api.openai.com/v1",
   model: "gpt-4o-mini",
+  llm: "openai",
   logLevel: "info",
   dataDir: ".msa",
   budgetUsd: 0.3,
   pricing: {},
   apiKey: null,
+  llmApiKey: null,
+  llmScript: null,
 } as const satisfies Config;
 
 /** Fields a flag, an environment variable or the config file may supply. */
-export const CONFIG_FIELDS = ["baseUrl", "model", "logLevel", "dataDir", "budgetUsd"] as const;
+export const CONFIG_FIELDS = ["baseUrl", "model", "llm", "logLevel", "dataDir", "budgetUsd"] as const;
 
 export type ConfigField = (typeof CONFIG_FIELDS)[number];
 
@@ -72,6 +89,7 @@ export const ConfigFileSchema = z
     configVersion: z.literal(1),
     baseUrl: z.url().optional(),
     model: z.string().min(1).optional(),
+    llm: z.enum(LLM_KINDS).optional(),
     logLevel: z.enum(LOG_LEVELS).optional(),
     dataDir: z.string().min(1).optional(),
     budgetUsd: z.number().positive().optional(),
@@ -87,24 +105,33 @@ export const ConfigSchema = z
     configVersion: z.literal(1),
     baseUrl: z.url(),
     model: z.string().min(1),
+    llm: z.enum(LLM_KINDS),
     logLevel: z.enum(LOG_LEVELS),
     dataDir: z.string().min(1),
     budgetUsd: z.number().positive(),
     pricing: PricingOverrideSchema,
     apiKey: z.string().min(1).nullable(),
+    llmApiKey: z.string().min(1).nullable(),
+    llmScript: z.string().min(1).nullable(),
   })
   .strict() satisfies z.ZodType<Config>;
 
 /** The environment variable the search key arrives in. */
 export const API_KEY_ENV = "MSA_API_KEY";
 
+/** The environment variable the model key arrives in. */
+export const LLM_API_KEY_ENV = "MSA_LLM_API_KEY";
+
+/** The environment variable that names the scripted model's file. */
+export const LLM_SCRIPT_ENV = "MSA_LLM_SCRIPT";
+
 /**
  * The key a search cannot run without, or the input error that says so.
  *
- * v0.1.0 has one secret, `MSA_API_KEY`, and it is the search provider's key: the
- * only thing a run does with the outside world before S2 adds a model. When a
- * second secret arrives this becomes a per-consumer lookup, so every caller
- * already asks through a function instead of reading `config.apiKey` itself.
+ * The search provider's key is one of two secrets now (`MSA_API_KEY` here,
+ * `MSA_LLM_API_KEY` in {@link llmKeyOf}); every caller asks through a function
+ * rather than reading `config.apiKey`, so the day a provider needs a different
+ * shape there is one place to change.
  *
  * The message names the variable and never the value — this string can end up in
  * a log line or a terminal, and a key that leaks into either is a key to rotate.
@@ -120,4 +147,18 @@ export function searchKeyOf(config: Config): Result<string, AppError> {
   }
 
   return ok(config.apiKey);
+}
+
+/** The key the `openai` model port cannot run without, or the error that names the variable. */
+export function llmKeyOf(config: Config): Result<string, AppError> {
+  if (config.llmApiKey === null) {
+    return err(
+      appError("E_INPUT_INVALID", `the model needs a provider key: set ${LLM_API_KEY_ENV}`, {
+        reason: "missing_secret",
+        env: LLM_API_KEY_ENV,
+      }),
+    );
+  }
+
+  return ok(config.llmApiKey);
 }

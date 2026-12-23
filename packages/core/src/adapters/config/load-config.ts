@@ -6,7 +6,7 @@ import type { AppError } from "../../domain/errors.js";
 import { pricingOf } from "../../domain/pricing.js";
 import { err, ok } from "../../domain/result.js";
 import type { Result } from "../../domain/result.js";
-import { CONFIG_DEFAULTS, CONFIG_FIELDS, ConfigFileSchema, ConfigSchema } from "../../contracts/config.js";
+import { CONFIG_DEFAULTS, CONFIG_FIELDS, ConfigFileSchema, ConfigSchema, LLM_API_KEY_ENV, LLM_SCRIPT_ENV } from "../../contracts/config.js";
 import type { Config, ConfigField, ConfigFile } from "../../contracts/config.js";
 import { issuePath } from "../../contracts/parse.js";
 
@@ -26,6 +26,7 @@ export interface ConfigSources {
 const ENV_KEYS: Readonly<Record<ConfigField | "apiKey", string>> = {
   baseUrl: "MSA_BASE_URL",
   model: "MSA_MODEL",
+  llm: "MSA_LLM",
   logLevel: "MSA_LOG_LEVEL",
   dataDir: "MSA_DATA_DIR",
   budgetUsd: "MSA_BUDGET_USD",
@@ -155,6 +156,7 @@ export function loadConfig(sources: ConfigSources): Result<Config, AppError> {
     configVersion: CONFIG_DEFAULTS.configVersion,
     baseUrl: provided.baseUrl ?? CONFIG_DEFAULTS.baseUrl,
     model: provided.model ?? CONFIG_DEFAULTS.model,
+    llm: provided.llm ?? CONFIG_DEFAULTS.llm,
     logLevel: provided.logLevel ?? CONFIG_DEFAULTS.logLevel,
     dataDir: provided.dataDir ?? CONFIG_DEFAULTS.dataDir,
     budgetUsd: budget.value,
@@ -163,6 +165,8 @@ export function loadConfig(sources: ConfigSources): Result<Config, AppError> {
     // an accounting decision that belongs in the reviewed config (ADR-0009).
     pricing: fileValues.pricing ?? {},
     apiKey: fromEnv(sources.env, "apiKey") ?? null,
+    llmApiKey: nonEmpty(sources.env[LLM_API_KEY_ENV]) ?? null,
+    llmScript: nonEmpty(sources.env[LLM_SCRIPT_ENV]) ?? null,
   };
 
   const validated = ConfigSchema.safeParse(candidate);
@@ -189,9 +193,16 @@ export function loadConfig(sources: ConfigSources): Result<Config, AppError> {
   return ok(validated.data);
 }
 
-/** The display form of a config: the secret is never printable. */
-export type PublicConfig = Omit<Config, "apiKey"> & { readonly apiKey: "***" | null };
+/** The display form of a config: neither secret is printable. */
+export type PublicConfig = Omit<Config, "apiKey" | "llmApiKey"> & {
+  readonly apiKey: "***" | null;
+  readonly llmApiKey: "***" | null;
+};
 
 export function maskSecrets(config: Config): PublicConfig {
-  return { ...config, apiKey: config.apiKey === null ? null : "***" };
+  return {
+    ...config,
+    apiKey: config.apiKey === null ? null : "***",
+    llmApiKey: config.llmApiKey === null ? null : "***",
+  };
 }

@@ -36,6 +36,14 @@ _Avoid_: Iteration, Loop, Pass
 把一个研究问题展开成若干子查询的一步确定性变换，产出用于检索的查询串；它本身不是证据。S2 起它是退化路径：子查询本应由 Plan 产出，只有 Plan 拿不到合法 schema 时它才顶上，并记一条 `run.degraded`。
 _Avoid_: Expansion, Paraphrase, Reformulation
 
+**Plan**:
+Run 的第一个 Step 的产物：若干子查询、一个研究角度（`dimension`）与报告大纲。子查询归 Plan 所有，后续每一轮按序原样检索（ADR-0011）。角度必须是 `QUERY_ANGLES` 里的一个词——与确定性 rewriter 的模板共用同一处常量，模型不能发明一种检索方从没听过的研究方向。边界比 rewriter 宽（3–8 条子查询、2–5 节大纲）；越界属于 schema 失败。
+_Avoid_: Outline, Strategy, Research plan, Reformulation
+
+**Plan Repair**:
+Plan 的 schema 失败后的唯一一次补救：把模型的原话作为 assistant 消息放回去，再把拒绝理由作为一条新消息问一遍。第二次仍不合 schema 就退回确定性 rewriter，并记 `run.degraded{reason: "plan_degraded"}`——两次都被拒的那半小时也是花了钱的，`spent` 里两次都在。传输类失败（限流、超时）不走这条路，那是调度器的重试。
+_Avoid_: Retry, Fallback, Fix
+
 **Degrade**:
 触及 Budget 上限时的确定性收缩策略，表现为减少轮次或检索源，而不是中断 Run。收缩有固定顺序：先不再开新轮，再把末轮子查询减半，`synthesize` 永不砍（没有它 Run 就没有产物）。每一次收缩记一条 `run.degraded` 事件，报告元数据从事件读它。
 _Avoid_: Fallback, Throttle, Kill switch
