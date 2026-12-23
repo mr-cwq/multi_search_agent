@@ -9,6 +9,7 @@ import { err, ok } from "../domain/result.js";
 import type { Result } from "../domain/result.js";
 import type { DegradeReason, RunDegradedPayload, RunEvent, RunEventDraft } from "../domain/run-event.js";
 import { stepRetriedEventId } from "../domain/step-key.js";
+import { isTerminalStatus } from "../domain/status.js";
 import type { RunStatus } from "../domain/status.js";
 import type { Clock } from "../ports/clock.js";
 import type { RunStore } from "../ports/run-store.js";
@@ -88,10 +89,6 @@ export interface PipelineOutcome {
   readonly rounds: number;
   readonly degraded: readonly DegradeReason[];
   readonly hasReport: boolean;
-}
-
-function isTerminal(status: RunStatus): boolean {
-  return status === "succeeded" || status === "degraded" || status === "failed" || status === "cancelled";
 }
 
 function aborted(signal: AbortSignal | undefined): boolean {
@@ -174,7 +171,7 @@ export async function runPipeline(
   }
 
   const { run } = start.value;
-  if (isTerminal(run.status)) {
+  if (isTerminalStatus(run.status)) {
     // A finished run is a fact; running it again is not "resuming", it is
     // rewriting history. #39 owns the resume that starts from where it stopped.
     const status = run.status;
@@ -213,8 +210,11 @@ export async function runPipeline(
     });
 
     // The terminal write can lose a race — a cancellation landed first, or the
-    // run was already over. The log's own status wins (ADR-0012).
-    const actual = written.ok ? status : (log.status() ?? status);
+    // run was already over. The log's own status wins (ADR-0012), and a cause
+    // that was only the loser of that race is not the run's outcome either: a
+    // verdict already exists, so the caller exits by it instead of by a conflict.
+    const raced = !written.ok;
+    const actual = raced ? (log.status() ?? status) : status;
     const outcome: PipelineOutcome = {
       runId,
       status: actual,
@@ -223,7 +223,7 @@ export async function runPipeline(
       hasReport: actual === "succeeded" || actual === "degraded",
     };
 
-    return cause === null ? ok(outcome) : err(cause);
+    return cause === null || (raced && isTerminalStatus(actual)) ? ok(outcome) : err(cause);
   };
 
   /** A step or a store failed outright: stop, but leave a readable terminal state. */
@@ -233,7 +233,11 @@ export async function runPipeline(
       : cause.error;
     const stopped = aborted(signal) || error.code === "E_CANCELLED";
 
-    return finish(stopped ? "cancelled" : "failed", error);
+    // A cancel is a verdict, not a fault: the run is `cancelled`, and its exit
+    // code comes from the status table (4), not from the error that ended the
+    // work. Carrying the error out instead would make the caller print it as a
+    // failure and give the same run two different answers.
+    return stopped ? finish("cancelled", null) : finish("failed", error);
   };
 
   /** One step attempt, under a model slot when the step spends one. */
@@ -526,9 +530,4 @@ async function underSlot<T>(
 
 function evidenceOf(result: RetrieveCallResult): readonly DocumentedItem[] {
   return result.outcome === "failed" ? [] : result.evidence;
-}
-
-/** Re-exported so a caller building deps does not have to import `appError` as well. */
-export function pipelineCancelled(runId: string): AppError {
-  return appError("E_CANCELLED", `run ${runId} was cancelled`, { runId, reason: "cancelled" });
 }

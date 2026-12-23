@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, expect, it } from "vitest";
 
 import { createMemoryRunStore } from "../src/adapters/memory/run-store.js";
+import { cancelRun } from "../src/application/cancel-run.js";
 import { runPipeline } from "../src/application/pipeline.js";
 import type { PipelineDeps, PipelineEstimates } from "../src/application/pipeline.js";
 import type {
@@ -593,7 +594,7 @@ describe("the pipeline", () => {
     expect(seen).toEqual([1, 0, 1]);
   });
 
-  it("stops with E_CANCELLED when the run is cancelled while a model call waits for the slot", async () => {
+  it("ends a cancelled run as cancelled, not as an error the caller has to decode", async () => {
     const wired = harness({});
     const held = await wired.slots.acquire();
     assert.ok(held.ok);
@@ -604,8 +605,91 @@ describe("the pipeline", () => {
     controller.abort();
     const outcome = await running;
 
-    assert.ok(!outcome.ok);
-    expect(outcome.error.code).toBe("E_CANCELLED");
+    // The status is the answer; the exit code comes from the status table.
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("cancelled");
+    expect(statusOf(wired.runs)).toBe("cancelled");
+  });
+
+  it("stops when the cancel lands while the run waits out a backoff", async () => {
+    const wired = harness({
+      // A step that answers "failed" (a readable outcome) with a retryable code,
+      // so the scheduler is the one that decides to wait before trying again.
+      plan: () => ok(planned({ outcome: "failed", code: "E_LLM_TIMEOUT", outputHash: null })),
+    });
+
+    const controller = new AbortController();
+    // The abort happens *inside* the wait, which is the moment a real Ctrl-C is
+    // most likely to arrive: the run is doing nothing but counting milliseconds.
+    const interrupted: typeof wired.clock = {
+      ...wired.clock,
+      sleep: (ms, signal) => {
+        controller.abort();
+
+        return wired.clock.sleep(ms, signal);
+      },
+    };
+
+    const outcome = await runPipeline(RUN_ID, {
+      ...wired.deps,
+      clock: interrupted,
+      signal: controller.signal,
+    });
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("cancelled");
+    expect(statusOf(wired.runs)).toBe("cancelled");
+    // One attempt, then the wait it never came back from: no second call.
+    expect(wired.calls).toEqual(["plan"]);
+    expect(wired.clock.waits).toEqual([500]);
+  });
+
+  it("stops when the cancel lands while a model call is being read", async () => {
+    const controller = new AbortController();
+    const wired = harness({
+      plan: () => {
+        // What an adapter does when its fetch is aborted mid-stream.
+        controller.abort();
+
+        return err(appError("E_CANCELLED", "the read was cut short", { reason: "cancelled" }));
+      },
+    });
+
+    const outcome = await runPipeline(RUN_ID, { ...wired.deps, signal: controller.signal });
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("cancelled");
+    expect(wired.calls).toEqual(["plan"]);
+    expect(degradeReasons(wired.runs)).toEqual([]);
+  });
+
+  it("exits by the verdict already in the log when its own cancel lost the race", async () => {
+    const wired = harness({
+      plan: () => ok(planned({ outcome: "failed", code: "E_LLM_TIMEOUT", outputHash: null })),
+    });
+
+    const controller = new AbortController();
+    // The signal's handler wrote `cancelled` before aborting, so the scheduler's
+    // terminal write meets an event id that already exists. The log's verdict
+    // wins, and the conflict is not reported as the run's outcome.
+    const racing: typeof wired.clock = {
+      ...wired.clock,
+      sleep: (ms, signal) => {
+        assert.ok(cancelRun({ runs: wired.runs, clock: wired.clock }, { runId: RUN_ID }).ok);
+        controller.abort();
+
+        return wired.clock.sleep(ms, signal);
+      },
+    };
+
+    const outcome = await runPipeline(RUN_ID, {
+      ...wired.deps,
+      clock: racing,
+      signal: controller.signal,
+    });
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("cancelled");
     expect(statusOf(wired.runs)).toBe("cancelled");
   });
 

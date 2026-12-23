@@ -44,10 +44,19 @@ import type {
   SqliteRunStore,
 } from "@msa/core";
 
+import { createInterrupt } from "./interrupt.js";
 import { watchRunEvents } from "./progress.js";
 
 const DEFAULT_CONFIG_PATH = "msa.config.json";
 const DATABASE_FILE_NAME = "msa.sqlite";
+
+/**
+ * The second Ctrl-C is the operator insisting. The run's verdict is already on
+ * disk by then (the first signal wrote it before aborting), so this exit only
+ * ends a process that is stuck unwinding, and it keeps the conventional
+ * "terminated by SIGINT" code rather than pretending the run failed.
+ */
+const SECOND_SIGINT_EXIT = 130;
 
 const USAGE = [
   "usage: msa <command> [options]",
@@ -374,10 +383,40 @@ async function runStartCommand(values: Values): Promise<number> {
         },
       });
 
+      // Ctrl-C lands here. The verdict is written before the abort, so the run
+      // cannot be left looking alive; a second Ctrl-C says the unwind is stuck
+      // and the operator means it, so the process exits without waiting further.
+      const controller = new AbortController();
+      const interrupt = createInterrupt({
+        runs: store,
+        clock,
+        runId,
+        controller,
+        warn: (line) => {
+          process.stderr.write(line);
+        },
+      });
+      let signals = 0;
+      const onSigint = (): void => {
+        signals += 1;
+        if (signals > 1) {
+          process.exit(SECOND_SIGINT_EXIT);
+        }
+        interrupt("SIGINT");
+      };
+      process.on("SIGINT", onSigint);
+
       let ran: Awaited<ReturnType<typeof runPipeline>>;
       try {
-        ran = await runPipeline(runId, { runs: store, clock, steps: steps.value, llmSlots: slots.value });
+        ran = await runPipeline(runId, {
+          runs: store,
+          clock,
+          steps: steps.value,
+          llmSlots: slots.value,
+          signal: controller.signal,
+        });
       } finally {
+        process.off("SIGINT", onSigint);
         watcher.stop();
         // The last events land after the pipeline's last await, so the tail is
         // printed here rather than waited for by the timer.

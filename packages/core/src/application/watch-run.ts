@@ -4,8 +4,7 @@ import type { AppError } from "../domain/errors.js";
 import type { RunEventPayload, RunSnapshot } from "../domain/run-event.js";
 import { ok } from "../domain/result.js";
 import type { Result } from "../domain/result.js";
-import { RUN_TRANSITIONS } from "../domain/status.js";
-import type { RunStatus } from "../domain/status.js";
+import { isTerminalStatus } from "../domain/status.js";
 import type { Clock } from "../ports/clock.js";
 import type { RunStore } from "../ports/run-store.js";
 
@@ -76,11 +75,6 @@ export interface WatchRunOptions {
   readonly signal?: AbortSignal | undefined;
 }
 
-/** A terminal status is one with nowhere left to go, read off the run machine itself. */
-function isTerminal(status: RunStatus): boolean {
-  return RUN_TRANSITIONS[status].length === 0;
-}
-
 /**
  * A function, not an inline `signal?.aborted === true`: after the first check the
  * compiler has narrowed the property to `false`, so a second comparison looks
@@ -91,7 +85,7 @@ function aborted(signal: AbortSignal | undefined): boolean {
 }
 
 function terminalIn(payload: RunEventPayload): boolean {
-  return payload.type === "run.status" && isTerminal(payload.status);
+  return payload.type === "run.status" && isTerminalStatus(payload.status);
 }
 
 function frameOf(payload: RunEventPayload, seq: number): Result<RunFrameEvent, AppError> {
@@ -197,5 +191,5 @@ export async function* watchRun(
 }
 
 function finished(snapshot: RunSnapshot, cursor: number): boolean {
-  return isTerminal(snapshot.run.status) && cursor >= snapshot.lastSeq;
+  return isTerminalStatus(snapshot.run.status) && cursor >= snapshot.lastSeq;
 }

@@ -57,3 +57,11 @@ export function canTransition(kind: "run" | "step", from: string, to: string): b
   return allowed !== undefined && allowed.includes(to);
 }
 
+/**
+ * The statuses a run never leaves. Derived from the transition table rather than
+ * listed again, so "terminal" cannot mean something different in two files.
+ */
+export function isTerminalStatus(status: RunStatus): boolean {
+  return RUN_TRANSITIONS[status].length === 0;
+}
+

@@ -167,6 +167,11 @@ _Avoid_: Quota, Spend limit, Cap
 一次 Run 结束时落在哪个终态，以及为什么。它是**一次判定**（有报告且无降级 → `succeeded`；有报告但有降级 → `degraded`；没有报告 → `failed`；收到取消 → `cancelled`），不是一个散在分支里的副作用；`degraded` 仍是成功，退出码 0。
 _Avoid_: Result, Verdict, Conclusion, Final status
 
+**Cancel**:
+让一次还在跑的 Run 停下：**先把终态 `cancelled` 写进日志，再 abort 调用方持有的 `AbortSignal`**。顺序就是定义——先 abort 后记录会在两者之间留下一个 `running` 的行，Run 从此看起来永远还活着，`inspect` 分不清它和一个正在干活的 Run。
+取消幂等且不覆盖已有判定：第二次 Ctrl-C 读到判定已存在就什么都不写；若报告在操作员伸手的那一瞬间落地，Run 保持 `succeeded`，退出码跟它走。终态写入输给竞态时，竞态本身不是结果——日志里已有判定，就以它为答案。取消是**一种结局**，不是故障：`runPipeline` 答 `status: cancelled` 而不是 `E_CANCELLED`，退出码取自状态表（4）。
+_Avoid_: Stop, Kill, Abort（`abort` 只是取消的最后一步，不是它）
+
 **Report**:
 Run 的交付物，由 Markdown 正文与结构化 Claim / Citation / Evidence 集合共同构成，只有通过 Support Gate 才成立。
 _Avoid_: Output, Answer, Summary
