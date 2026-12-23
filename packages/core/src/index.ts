@@ -1,6 +1,7 @@
 export * from "./domain/result.js";
 export * from "./domain/errors.js";
 export * from "./domain/status.js";
+export * from "./domain/usage.js";
 export * from "./domain/run.js";
 export * from "./domain/evidence.js";
 export * from "./domain/passage.js";
@@ -72,3 +73,6 @@ export * from "./contracts/evidence.js";
 export const APP_NAME = "multi-search-agent";
 
 export const APP_VERSION = "0.1.0";
+export * from "./contracts/run-event.js";
+export * from "./application/describe-event.js";
+export * from "./application/run-usage.js";

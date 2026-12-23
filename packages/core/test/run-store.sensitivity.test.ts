@@ -31,7 +31,9 @@ type Flaw =
   | "sloppy-create"
   | "frozen-seq"
   | "no-transaction"
-  | "with-delete";
+  | "with-delete"
+  | "stale-steps"
+  | "dropped-usage";
 
 const FLAWS: readonly Flaw[] = [
   "dropped-create",
@@ -45,6 +47,8 @@ const FLAWS: readonly Flaw[] = [
   "frozen-seq",
   "no-transaction",
   "with-delete",
+  "stale-steps",
+  "dropped-usage",
 ];
 
 /** Which sabotage each case must not survive. Every case needs at least one. */
@@ -68,6 +72,15 @@ const SENSITIVITY: Readonly<Record<string, readonly Flaw[]>> = {
   "rolls back the whole transaction when the work reports an error": ["no-transaction"],
   "rolls back when the work throws, and stays usable": ["no-transaction"],
   "keeps every concurrent append, numbered once": ["dropped-append"],
+  "ends an attempt with its cost, and folds the end into the step": ["stale-steps", "dropped-usage"],
+  "keeps a failed end's reason, and refuses to end the same attempt twice": ["accept-anything"],
+  "refuses an end that does not say why it failed, whatever the adapter": ["accept-anything"],
+  "treats a replayed end as the same fact, whether or not it spells undefined": ["double-append"],
+  "gives a failed attempt another try, and the step waits for it": ["dropped-append"],
+  "refuses a retry that skips the attempt that failed, whatever the adapter": ["accept-anything"],
+  "keeps a degradation in the log without ending the run": ["stale-status"],
+  "keeps a heartbeat as a fact about a run that stays where it was": ["stale-status"],
+  "refuses a heartbeat whose clocks disagree, whatever the adapter": ["accept-anything"],
 };
 
 function fakeEvent(runId: string, eventId: string, payload: RunEvent["payload"], at = 0): RunEvent {
@@ -170,6 +183,40 @@ function flawedStore(flaw: Flaw): RunStore {
     case "with-delete": {
       return Object.assign(store, { deleteEvent: () => ok(undefined) });
     }
+    case "stale-steps": {
+      // Folds the run but never the steps: the log says succeeded, the projection still says pending.
+      store.getRun = (runId) => {
+        const found = base.getRun(runId);
+        if (!found.ok) {
+          return found;
+        }
+
+        return ok({
+          run: found.value.run,
+          steps: found.value.steps.map((step) => ({ ...step, status: "pending" as const })),
+          lastSeq: found.value.lastSeq,
+        });
+      };
+      break;
+    }
+    case "dropped-usage": {
+      // Keeps the event and forgets what it cost: the log looks complete and the spend is invisible.
+      store.listEvents = (runId) => {
+        const found = base.listEvents(runId);
+        if (!found.ok) {
+          return found;
+        }
+
+        return ok(
+          found.value.map((event) =>
+            event.payload.type === "step.ended"
+              ? { ...event, payload: { ...event.payload, usage: undefined } }
+              : event,
+          ),
+        );
+      };
+      break;
+    }
   }
 
   return store;
@@ -229,3 +276,7 @@ describe("contract sensitivity", () => {
     }
   });
 });
+
+
+
+

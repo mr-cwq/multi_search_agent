@@ -10,6 +10,7 @@ import {
   createLiveRetrieval,
   createLogger,
   createRun,
+  describeEvent,
   exitCodeFor,
   expectedRunOf,
   inspectRun,
@@ -294,7 +295,7 @@ async function inspectCommand(values: Values, runId: string | undefined): Promis
       `created ${isoTime(run.createdAt)}`,
       `steps ${String(steps.length)}`,
       `events ${String(events.length)}`,
-      ...events.map((event) => `  ${String(event.seq)}  ${event.payload.type}  ${isoTime(event.at)}`),
+      ...events.map((event) => `  ${describeEvent(event)}`),
     ];
     process.stdout.write(`${lines.join("\n")}\n`);
 
@@ -456,3 +457,5 @@ async function main(argv: readonly string[]): Promise<number> {
 }
 
 process.exitCode = await main(process.argv.slice(2));
+
+

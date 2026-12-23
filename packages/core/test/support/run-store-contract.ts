@@ -5,7 +5,7 @@ import { describe, it } from "vitest";
 import type { AppError, AppErrorCode } from "../../src/domain/errors.js";
 import type { Result } from "../../src/domain/result.js";
 import type { Run, Step } from "../../src/domain/run.js";
-import type { RunEventDraft, RunSnapshot } from "../../src/domain/run-event.js";
+import type { RunEventDraft, RunSnapshot, StepEndedPayload, StepRetriedPayload } from "../../src/domain/run-event.js";
 import type { RunStatus, StepStatus } from "../../src/domain/status.js";
 import type { RunStore } from "../../src/ports/run-store.js";
 
@@ -68,6 +68,52 @@ export function stepStatusDraft(
     payload: { type: "step.status", stepId, status, attempts },
   };
 }
+
+/** The end of attempt 1 of `step_01`, succeeded, with a cost worth asserting on. */
+export const ENDED_SUCCEEDED_PAYLOAD: StepEndedPayload = {
+  type: "step.ended",
+  stepId: "step_01",
+  outcome: "succeeded",
+  attempts: 1,
+  usage: { inputTokens: 1200, outputTokens: 300, microUsd: 3550 },
+  pricingVersion: "prices-2026-12",
+  outputHash: "sha256:0f1e",
+};
+
+export const ENDED_SUCCEEDED: RunEventDraft = {
+  eventId: "ev_step_01_ended_1",
+  at: AT + 3,
+  payload: ENDED_SUCCEEDED_PAYLOAD,
+};
+
+export const RETRY_DRAFT_PAYLOAD: StepRetriedPayload = {
+  type: "step.retried",
+  stepId: "step_01",
+  attempt: 2,
+  retryClass: "transport",
+  delayMs: 500,
+  cause: "E_LLM_RATE_LIMIT",
+};
+
+export const RETRY_DRAFT: RunEventDraft = {
+  eventId: "ev_step_01_retry_2",
+  at: AT + 4,
+  payload: RETRY_DRAFT_PAYLOAD,
+};
+
+export const ENDED_FAILED: RunEventDraft = {
+  eventId: "ev_step_01_failed_1",
+  at: AT + 3,
+  payload: {
+    type: "step.ended",
+    stepId: "step_01",
+    outcome: "failed",
+    code: "E_LLM_TIMEOUT",
+    attempts: 1,
+    usage: { inputTokens: 900, outputTokens: 0, microUsd: 2700 },
+    pricingVersion: "prices-2026-12",
+  },
+};
 
 export function expectOk<T>(result: Result<T, AppError>, what: string): T {
   if (!result.ok) {
@@ -323,6 +369,200 @@ export const RUN_STORE_CONTRACT_CASES: readonly RunStoreContractCase[] = [
     },
   },
   {
+    name: "ends an attempt with its cost, and folds the end into the step",
+    run(store) {
+      expectOk(store.createRun(RUN), "createRun");
+      const step = stepFixture();
+      expectOk(store.appendEvent(RUN.id, stepCreatedDraft(step)), "step.created");
+      expectOk(store.appendEvent(RUN.id, stepStatusDraft(step.id, "running", 1)), "running");
+      expectOk(store.appendEvent(RUN.id, ENDED_SUCCEEDED), "step.ended");
+
+      const snapshot = expectOk(store.getRun(RUN.id), "getRun");
+      assert.equal(snapshot.steps[0]?.status, "succeeded", "the end is the step's standing");
+      assert.equal(snapshot.steps[0]?.attempts, 1, "the attempt number survives the end");
+      assert.equal(snapshot.lastSeq, 4, "the end advanced the log like any other fact");
+
+      const events = expectOk(store.listEvents(RUN.id), "listEvents");
+      assert.deepEqual(
+        events.at(-1)?.payload,
+        ENDED_SUCCEEDED_PAYLOAD,
+        "the cost and the output hash come back exactly as they went in",
+      );
+    },
+  },
+  {
+    name: "keeps a failed end's reason, and refuses to end the same attempt twice",
+    run(store) {
+      expectOk(store.createRun(RUN), "createRun");
+      const step = stepFixture();
+      expectOk(store.appendEvent(RUN.id, stepCreatedDraft(step)), "step.created");
+      expectOk(store.appendEvent(RUN.id, stepStatusDraft(step.id, "running", 1)), "running");
+      expectOk(store.appendEvent(RUN.id, ENDED_FAILED), "step.ended failed");
+
+      const failed = expectOk(store.getRun(RUN.id), "getRun");
+      assert.equal(failed.steps[0]?.status, "failed", "a failed attempt leaves the step failed");
+
+      expectErr(
+        store.appendEvent(RUN.id, { ...ENDED_FAILED, eventId: "ev_second_end" }),
+        "E_STORE_CONFLICT",
+        "failed -> failed",
+      );
+      assert.equal(expectOk(store.listEvents(RUN.id), "listEvents").length, 4, "the refused end left no trace");
+    },
+  },
+  {
+    name: "refuses an end that does not say why it failed, whatever the adapter",
+    run(store) {
+      expectOk(store.createRun(RUN), "createRun");
+      const step = stepFixture();
+      expectOk(store.appendEvent(RUN.id, stepCreatedDraft(step)), "step.created");
+      expectOk(store.appendEvent(RUN.id, stepStatusDraft(step.id, "running", 1)), "running");
+
+      expectErr(
+        store.appendEvent(RUN.id, {
+          eventId: "ev_silent_failure",
+          at: AT + 3,
+          payload: { type: "step.ended", stepId: step.id, outcome: "failed", attempts: 1 },
+        }),
+        "E_INPUT_INVALID_VALUE",
+        "a failure with no code",
+      );
+
+      assert.equal(expectOk(store.getRun(RUN.id), "getRun").steps[0]?.status, "running", "still running");
+      assert.equal(expectOk(store.listEvents(RUN.id), "listEvents").length, 3, "nothing was appended");
+    },
+  },
+  {
+    name: "treats a replayed end as the same fact, whether or not it spells undefined",
+    run(store) {
+      expectOk(store.createRun(RUN), "createRun");
+      const step = stepFixture();
+      expectOk(store.appendEvent(RUN.id, stepCreatedDraft(step)), "step.created");
+      expectOk(store.appendEvent(RUN.id, stepStatusDraft(step.id, "running", 1)), "running");
+
+      const first = expectOk(store.appendEvent(RUN.id, ENDED_SUCCEEDED), "first end");
+      const replay = expectOk(store.appendEvent(RUN.id, ENDED_SUCCEEDED), "replayed end");
+      assert.deepEqual(replay, first, "the replay returns what is stored");
+
+      // The same body with the absent field written out: JSON drops the key on
+      // the way to disk, so "absent" and "undefined" must mean the same draft.
+      const spelled = expectOk(
+        store.appendEvent(RUN.id, {
+          ...ENDED_SUCCEEDED,
+          payload: { ...ENDED_SUCCEEDED_PAYLOAD, code: undefined },
+        }),
+        "replay spelling undefined",
+      );
+      assert.deepEqual(spelled, first, "an explicitly undefined optional field is not a new fact");
+
+      assert.equal(expectOk(store.listEvents(RUN.id), "listEvents").length, 4, "neither replay appended");
+      assert.equal(expectOk(store.getRun(RUN.id), "getRun").steps[0]?.status, "succeeded", "one end, one standing");
+    },
+  },
+  {
+    name: "gives a failed attempt another try, and the step waits for it",
+    run(store) {
+      expectOk(store.createRun(RUN), "createRun");
+      const step = stepFixture();
+      expectOk(store.appendEvent(RUN.id, stepCreatedDraft(step)), "step.created");
+      expectOk(store.appendEvent(RUN.id, stepStatusDraft(step.id, "running", 1)), "running");
+      expectOk(store.appendEvent(RUN.id, ENDED_FAILED), "step.ended failed");
+      expectOk(store.appendEvent(RUN.id, RETRY_DRAFT), "step.retried");
+
+      const snapshot = expectOk(store.getRun(RUN.id), "getRun");
+      assert.equal(snapshot.steps[0]?.status, "pending", "the step is queued for attempt 2");
+      assert.equal(snapshot.steps[0]?.attempts, 2, "the attempt number moved on");
+      assert.equal(snapshot.lastSeq, 5, "the retry joined the log");
+
+      const events = expectOk(store.listEvents(RUN.id), "listEvents");
+      assert.deepEqual(events.at(-1)?.payload, RETRY_DRAFT.payload, "why it retried comes back intact");
+    },
+  },
+  {
+    name: "refuses a retry that skips the attempt that failed, whatever the adapter",
+    run(store) {
+      expectOk(store.createRun(RUN), "createRun");
+      const step = stepFixture();
+      expectOk(store.appendEvent(RUN.id, stepCreatedDraft(step)), "step.created");
+      expectOk(store.appendEvent(RUN.id, stepStatusDraft(step.id, "running", 1)), "running");
+      expectOk(store.appendEvent(RUN.id, ENDED_FAILED), "step.ended failed");
+
+      expectErr(
+        store.appendEvent(RUN.id, { ...RETRY_DRAFT, payload: { ...RETRY_DRAFT_PAYLOAD, attempt: 4 } }),
+        "E_INPUT_INVALID_VALUE",
+        "attempt 4 after attempt 1",
+      );
+      assert.equal(expectOk(store.getRun(RUN.id), "getRun").steps[0]?.attempts, 1, "the refused retry moved nothing");
+      assert.equal(expectOk(store.listEvents(RUN.id), "listEvents").length, 4, "and appended nothing");
+    },
+  },
+  {
+    name: "keeps a degradation in the log without ending the run",
+    run(store) {
+      expectOk(store.createRun(RUN), "createRun");
+      expectOk(store.appendEvent(RUN.id, statusDraft("ev_2", "running")), "running");
+      expectOk(
+        store.appendEvent(RUN.id, {
+          eventId: "ev_3",
+          at: AT + 3,
+          payload: {
+            type: "run.degraded",
+            reason: "budget_query_halved",
+            atRound: 2,
+            detail: "only half the planned queries fit",
+          },
+        }),
+        "run.degraded",
+      );
+
+      const snapshot = expectOk(store.getRun(RUN.id), "getRun");
+      assert.equal(snapshot.run.status, "running", "a degrade is not the outcome");
+      assert.equal(snapshot.lastSeq, 3, "it is still a fact");
+
+      const events = expectOk(store.listEvents(RUN.id), "listEvents");
+      assert.deepEqual(
+        events.at(-1)?.payload,
+        {
+          type: "run.degraded",
+          reason: "budget_query_halved",
+          atRound: 2,
+          detail: "only half the planned queries fit",
+        },
+        "the reason and the round come back exactly as they went in",
+      );
+    },
+  },
+  {
+    name: "keeps a heartbeat as a fact about a run that stays where it was",
+    run(store) {
+      expectOk(store.createRun(RUN), "createRun");
+      expectOk(store.appendEvent(RUN.id, statusDraft("ev_2", "running")), "running");
+      const beat = expectOk(
+        store.appendEvent(RUN.id, { eventId: "ev_3", at: AT + 3, payload: { type: "run.heartbeat", at: AT + 3 } }),
+        "run.heartbeat",
+      );
+
+      const snapshot = expectOk(store.getRun(RUN.id), "getRun");
+      assert.equal(snapshot.run.status, "running", "the worker is alive, nothing else is claimed");
+      assert.equal(snapshot.lastSeq, 3, "the beat is in the log");
+      assert.equal(beat.seq, 3, "and it is the last thing in it");
+    },
+  },
+  {
+    name: "refuses a heartbeat whose clocks disagree, whatever the adapter",
+    run(store) {
+      expectOk(store.createRun(RUN), "createRun");
+      expectOk(store.appendEvent(RUN.id, statusDraft("ev_2", "running")), "running");
+
+      expectErr(
+        store.appendEvent(RUN.id, { eventId: "ev_3", at: AT + 3, payload: { type: "run.heartbeat", at: AT + 9 } }),
+        "E_INPUT_INVALID_VALUE",
+        "heartbeat logged at one time and claiming another",
+      );
+      assert.equal(expectOk(store.listEvents(RUN.id), "listEvents").length, 2, "the refused beat left no trace");
+    },
+  },
+  {
     name: "commits every write of a successful transaction",
     run(store) {
       expectOk(store.createRun(RUN), "createRun");
@@ -417,3 +657,6 @@ export function describeRunStoreContract(label: string, factory: () => RunStore)
     }
   });
 }
+
+
+

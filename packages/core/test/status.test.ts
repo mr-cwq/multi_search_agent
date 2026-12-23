@@ -36,10 +36,20 @@ describe("step status machine", () => {
 
   it("refuses any edge out of a finished step", () => {
     expect(canTransition("step", "succeeded", "running")).toBe(false);
-    expect(canTransition("step", "failed", "succeeded")).toBe(false);
     expect(canTransition("step", "skipped", "running")).toBe(false);
     expect(STEP_TRANSITIONS.succeeded).toEqual([]);
-    expect(STEP_TRANSITIONS.failed).toEqual([]);
     expect(STEP_TRANSITIONS.skipped).toEqual([]);
   });
+
+  it("lets a failed attempt wait for another one, and nothing else rewind", () => {
+    // The single exception, and the reason `failed` is not a terminal step
+    // status: what ended is the attempt, not the step (ADR-0007).
+    expect(STEP_TRANSITIONS.failed).toEqual(["pending"]);
+    expect(canTransition("step", "failed", "pending")).toBe(true);
+    expect(canTransition("step", "failed", "succeeded")).toBe(false);
+    expect(canTransition("step", "failed", "running")).toBe(false);
+    expect(canTransition("step", "succeeded", "pending")).toBe(false);
+    expect(canTransition("step", "pending", "pending")).toBe(false);
+  });
 });
+

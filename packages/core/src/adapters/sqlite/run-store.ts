@@ -9,6 +9,8 @@ import type { Run, Step } from "../../domain/run.js";
 import type { RunStatus, StepStatus } from "../../domain/status.js";
 import type { RunStore } from "../../ports/run-store.js";
 
+import { parseRunEventPayload } from "../../contracts/run-event.js";
+
 import { creationEventId } from "../shared/creation-event-id.js";
 import { deepFreeze } from "../shared/deep-freeze.js";
 import { sameValue } from "../shared/same-value.js";
@@ -82,13 +84,22 @@ function snapshotOf(row: RunRow, steps: readonly Step[]): RunSnapshot {
   return { run, steps, lastSeq: row.last_seq };
 }
 
+/**
+ * Read back through the contract, but never refuse to show a row: a log written
+ * by a newer build still says when something happened, and hiding the whole run
+ * because one payload is unrecognised would be worse than showing it verbatim.
+ * The projection is where an unreadable payload is refused, not the reader.
+ */
 function toEvent(runId: string, row: EventRow): RunEvent {
+  const raw: unknown = JSON.parse(row.payload);
+  const parsed = parseRunEventPayload(raw);
+
   return {
     runId,
     seq: row.seq,
     eventId: row.event_id,
     at: row.at,
-    payload: JSON.parse(row.payload) as RunEventPayload,
+    payload: parsed.ok ? parsed.value : (raw as RunEventPayload),
   };
 }
 
@@ -245,6 +256,49 @@ function createStore(db: Sqlite.Database): SqliteRunStore {
         requireOneRow(updateRunSeq.run(event.seq, event.runId), "run", event.runId);
 
         return;
+      }
+
+      case "step.ended": {
+        // The end moves the step exactly as a `step.status` would, and the cost
+        // it carries stays in the event: the row has nowhere to put it and does
+        // not need one, because a total is a fold over the log.
+        requireOneRow(
+          updateStepStatus.run(payload.outcome, payload.attempts, event.runId, payload.stepId),
+          "step",
+          payload.stepId,
+        );
+        requireOneRow(updateRunSeq.run(event.seq, event.runId), "run", event.runId);
+
+        return;
+      }
+
+      case "step.retried": {
+        // Back to pending, on the attempt the step is about to run: the retry
+        // event is the only thing that may rewind a step (ADR-0007).
+        requireOneRow(
+          updateStepStatus.run("pending", payload.attempt, event.runId, payload.stepId),
+          "step",
+          payload.stepId,
+        );
+        requireOneRow(updateRunSeq.run(event.seq, event.runId), "run", event.runId);
+
+        return;
+      }
+
+      case "run.degraded":
+      case "run.heartbeat": {
+        // Facts about the run that move nothing but the log's own cursor.
+        requireOneRow(updateRunSeq.run(event.seq, event.runId), "run", event.runId);
+
+        return;
+      }
+
+      default: {
+        // Every payload type moves the run's `last_seq` at the very least, so a
+        // new event type that forgets to materialise cannot compile.
+        const unhandled: never = payload;
+
+        throw new Error(`event ${JSON.stringify(unhandled)} has no materialisation`);
       }
     }
   }
@@ -418,3 +472,6 @@ export function openSqliteRunStore(
 
   return ok(createStore(db));
 }
+
+
+

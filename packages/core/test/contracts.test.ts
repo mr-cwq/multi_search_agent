@@ -3,13 +3,16 @@ import { describe, expect, it } from "vitest";
 import {
   CLAIM_KEYS,
   CITATION_KEYS,
+  CONTRACTED_EVENT_TYPES,
   EVIDENCE_KEYS,
+  RUN_EVENT_TYPES,
   RUN_KEYS,
   STEP_KEYS,
   parseCitation,
   parseClaim,
   parseEvidence,
   parseRun,
+  parseRunEventPayload,
   parseStep,
 } from "../src/index.js";
 
@@ -112,6 +115,74 @@ describe("run and step contracts", () => {
   });
 });
 
+const endedPayload = {
+  type: "step.ended",
+  stepId: "step_01",
+  outcome: "succeeded",
+  attempts: 1,
+  usage: { inputTokens: 1200, outputTokens: 300, microUsd: 3550 },
+  pricingVersion: "prices-2026-12",
+  outputHash: "sha256:0f1e",
+};
+
+const retriedPayload = {
+  type: "step.retried",
+  stepId: "step_01",
+  attempt: 2,
+  retryClass: "transport",
+  delayMs: 500,
+  cause: "E_LLM_RATE_LIMIT",
+};
+
+const degradedPayload = {
+  type: "run.degraded",
+  reason: "budget_query_halved",
+  atRound: 2,
+  detail: "only half the planned queries fit",
+};
+
+const heartbeatPayload = { type: "run.heartbeat", at: 1766400000000 };
+
+describe("run event payload contracts", () => {
+  it("covers exactly the event types the domain declares, no more and no fewer", () => {
+    expect([...CONTRACTED_EVENT_TYPES].sort()).toEqual([...RUN_EVENT_TYPES].sort());
+  });
+
+  it("accepts every new payload the log can carry", () => {
+    for (const payload of [endedPayload, retriedPayload, degradedPayload, heartbeatPayload]) {
+      expect(parseRunEventPayload(payload).ok, String(payload.type)).toBe(true);
+    }
+  });
+
+  it("rejects a field the log never had, instead of storing it", () => {
+    expect(parseRunEventPayload({ ...endedPayload, cost: 3 }).ok).toBe(false);
+    expect(parseRunEventPayload({ ...heartbeatPayload, lateness: 12 }).ok).toBe(false);
+  });
+
+  it("refuses a micro dollar that is not a whole number, because money is integers", () => {
+    const fractional = { ...endedPayload, usage: { inputTokens: 1, outputTokens: 1, microUsd: 0.5 } };
+
+    expect(parseRunEventPayload(fractional).ok).toBe(false);
+  });
+
+  it("refuses a retry that is not a second attempt", () => {
+    expect(parseRunEventPayload({ ...retriedPayload, attempt: 1 }).ok).toBe(false);
+    expect(parseRunEventPayload({ ...retriedPayload, delayMs: -1 }).ok).toBe(false);
+  });
+
+  it("refuses a degradation reason that is not on the list", () => {
+    expect(parseRunEventPayload({ ...degradedPayload, reason: "felt_slow" }).ok).toBe(false);
+  });
+
+  it("refuses an event type this build has never heard of", () => {
+    expect(parseRunEventPayload({ type: "run.compacted" }).ok).toBe(false);
+  });
+
+  // The shape is the schema's job; what a payload *means* (a failure needs a
+  // code, a retry continues a story) is `projectEvent`'s, and testing it here
+  // would give the log two judges that could disagree.
+});
+
 describe("evidence, claim and citation contracts", () => {
   it("accepts a well formed evidence record with an addressable offset", () => {
     const parsed = parseEvidence(validEvidence);
@@ -159,3 +230,4 @@ describe("evidence, claim and citation contracts", () => {
     expect(CITATION_KEYS).toContain("evidenceId");
   });
 });
+

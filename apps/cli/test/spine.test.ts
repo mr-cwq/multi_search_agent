@@ -4,6 +4,10 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { openSqliteRunStore } from "@msa/core";
+import type { RunStore, Step } from "@msa/core";
+import Database from "better-sqlite3";
+
 import { runCli } from "./support/run-cli.js";
 
 let workspace: string;
@@ -84,6 +88,144 @@ describe("msa inspect", () => {
   });
 });
 
+/**
+ * The inspect half of "the log says how it went": these events are written
+ * through the store's own public API, then read back by a *separate* CLI
+ * process, so what is asserted is what an operator would actually see.
+ */
+function appendForInspect(runId: string): void {
+  const opened = openSqliteRunStore(dbPath);
+  if (!opened.ok) {
+    throw new Error(`could not open ${dbPath}: ${opened.error.message}`);
+  }
+
+  const store: RunStore = opened.value;
+  const step: Step = {
+    id: "step_01",
+    runId,
+    kind: "synthesize",
+    inputHash: "sha256:abc",
+    status: "pending",
+    attempts: 0,
+    createdAt: 1766400000000,
+  };
+
+  const appended = [
+    store.appendEvent(runId, { eventId: "ev_2", at: 1766400100000, payload: { type: "run.status", status: "running" } }),
+    store.appendEvent(runId, { eventId: "ev_3", at: 1766400200000, payload: { type: "step.created", step } }),
+    store.appendEvent(runId, {
+      eventId: "ev_4",
+      at: 1766400300000,
+      payload: { type: "step.status", stepId: step.id, status: "running", attempts: 1 },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_5",
+      at: 1766400400000,
+      payload: {
+        type: "step.ended",
+        stepId: step.id,
+        outcome: "failed",
+        code: "E_LLM_TIMEOUT",
+        attempts: 1,
+        usage: { inputTokens: 900, outputTokens: 0, microUsd: 2700 },
+        pricingVersion: "prices-2026-12",
+      },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_6",
+      at: 1766400500000,
+      payload: {
+        type: "step.retried",
+        stepId: step.id,
+        attempt: 2,
+        retryClass: "transport",
+        delayMs: 500,
+        cause: "E_LLM_TIMEOUT",
+      },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_7",
+      at: 1766400600000,
+      payload: { type: "step.status", stepId: step.id, status: "running", attempts: 2 },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_8",
+      at: 1766400700000,
+      payload: {
+        type: "step.ended",
+        stepId: step.id,
+        outcome: "succeeded",
+        attempts: 2,
+        usage: { inputTokens: 1200, outputTokens: 300, microUsd: 3550 },
+        pricingVersion: "prices-2026-12",
+        outputHash: "sha256:0f1e",
+      },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_9",
+      at: 1766400800000,
+      payload: {
+        type: "run.degraded",
+        reason: "budget_query_halved",
+        atRound: 2,
+        detail: "half the queries fit",
+      },
+    }),
+    store.appendEvent(runId, { eventId: "ev_10", at: 1766400900000, payload: { type: "run.heartbeat", at: 1766400900000 } }),
+  ];
+
+  for (const result of appended) {
+    if (!result.ok) {
+      throw new Error(`append failed: ${result.error.code} ${result.error.message}`);
+    }
+  }
+
+  opened.value.close();
+}
+
+describe("msa inspect on a log with more to say", () => {
+  it("prints how each attempt ended, what it cost, why it retried and what the run gave up", async () => {
+    const created = await create("what does the log know?");
+    expect(created.code).toBe(0);
+    appendForInspect(created.id);
+
+    const outcome = await runCli(["inspect", created.id, "--db", dbPath], { env: ENV, cwd: workspace });
+
+    expect(outcome.code, outcome.stderr).toBe(0);
+    expect(outcome.stdout).toContain("events 10");
+    expect(outcome.stdout).toMatch(/step\.ended .*outcome=failed code=E_LLM_TIMEOUT attempts=1 /);
+    expect(outcome.stdout).toMatch(/usage=inputTokens=900 outputTokens=0 microUsd=2700 pricing=prices-2026-12/);
+    expect(outcome.stdout).toMatch(/step\.retried .*attempt=2 class=transport delayMs=500 cause="E_LLM_TIMEOUT"/);
+    expect(outcome.stdout).toMatch(/step\.ended .*outcome=succeeded attempts=2 usage=inputTokens=1200/);
+    expect(outcome.stdout).toMatch(/run\.degraded .*reason=budget_query_halved round=2 detail="half the queries fit"/);
+    expect(outcome.stdout).toMatch(/run\.heartbeat .*\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("prints a row written by a newer build instead of dying on it", async () => {
+    const created = await create("what if the log is newer than the reader?");
+    expect(created.code).toBe(0);
+
+    // The only honest way to simulate a rollback deploy: a row this build has
+    // no contract for, written by the store that will own the file tomorrow.
+    const db = new Database(dbPath);
+    db.prepare("INSERT INTO run_events (run_id, seq, event_id, at, payload) VALUES (?, ?, ?, ?, ?)").run(
+      created.id,
+      2,
+      "ev_future",
+      1766400200000,
+      JSON.stringify({ type: "run.compacted", kept: 3 }),
+    );
+    db.prepare("UPDATE runs SET last_seq = ? WHERE id = ?").run(2, created.id);
+    db.close();
+
+    const outcome = await runCli(["inspect", created.id, "--db", dbPath], { env: ENV, cwd: workspace });
+
+    expect(outcome.code, outcome.stderr).toBe(0);
+    expect(outcome.stdout).toContain("run.compacted");
+    expect(outcome.stdout).toContain('payload={"type":"run.compacted","kept":3}');
+  });
+});
+
 describe("correlation ids on the spine", () => {
   it("logs every line of a create with the same run_id it printed", async () => {
     const created = await create("which id will the logs carry?");
@@ -116,3 +258,5 @@ describe("correlation ids on the spine", () => {
     }
   });
 });
+
+

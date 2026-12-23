@@ -1,0 +1,119 @@
+import { z } from "zod";
+
+import { APP_ERROR_CODES } from "../domain/errors.js";
+import type { AppError } from "../domain/errors.js";
+import type { Result } from "../domain/result.js";
+import { DEGRADE_REASONS, RETRY_CLASSES, STEP_OUTCOMES } from "../domain/run-event.js";
+import type {
+  RunCreatedPayload,
+  RunDegradedPayload,
+  RunEventPayload,
+  RunHeartbeatPayload,
+  RunStatusPayload,
+  StepCreatedPayload,
+  StepEndedPayload,
+  StepRetriedPayload,
+  StepStatusPayload,
+} from "../domain/run-event.js";
+import type { Usage } from "../domain/usage.js";
+
+import { parseWithSchema } from "./parse.js";
+import { RunSchema, StepSchema } from "./run.js";
+
+/**
+ * The event payloads as contracts, the same way a Run or a Step is one:
+ * `satisfies z.ZodType<…>` is the anti-drift hinge, so adding a field to the
+ * domain without adding it here (or the reverse) fails `pnpm typecheck`.
+ *
+ * The union is discriminated on `type`, which is what lets a reader that meets
+ * a payload from a newer build say so instead of guessing.
+ */
+
+export const UsageSchema = z
+  .object({
+    inputTokens: z.number().int().nonnegative(),
+    outputTokens: z.number().int().nonnegative(),
+    microUsd: z.number().int().nonnegative(),
+  })
+  .strict() satisfies z.ZodType<Usage>;
+
+export const RunCreatedPayloadSchema = z
+  .object({ type: z.literal("run.created"), run: RunSchema })
+  .strict() satisfies z.ZodType<RunCreatedPayload>;
+
+export const RunStatusPayloadSchema = z
+  .object({ type: z.literal("run.status"), status: RunSchema.shape.status })
+  .strict() satisfies z.ZodType<RunStatusPayload>;
+
+export const StepCreatedPayloadSchema = z
+  .object({ type: z.literal("step.created"), step: StepSchema })
+  .strict() satisfies z.ZodType<StepCreatedPayload>;
+
+export const StepStatusPayloadSchema = z
+  .object({
+    type: z.literal("step.status"),
+    stepId: z.string().min(1),
+    status: StepSchema.shape.status,
+    attempts: z.number().int().nonnegative(),
+  })
+  .strict() satisfies z.ZodType<StepStatusPayload>;
+
+export const StepEndedPayloadSchema = z
+  .object({
+    type: z.literal("step.ended"),
+    stepId: z.string().min(1),
+    outcome: z.enum(STEP_OUTCOMES),
+    code: z.enum(APP_ERROR_CODES).optional(),
+    attempts: z.number().int().min(1),
+    usage: UsageSchema.optional(),
+    outputHash: z.string().min(1).optional(),
+    pricingVersion: z.string().min(1).optional(),
+  })
+  .strict() satisfies z.ZodType<StepEndedPayload>;
+
+export const StepRetriedPayloadSchema = z
+  .object({
+    type: z.literal("step.retried"),
+    stepId: z.string().min(1),
+    attempt: z.number().int().min(2),
+    retryClass: z.enum(RETRY_CLASSES),
+    delayMs: z.number().int().nonnegative(),
+    cause: z.string().min(1),
+  })
+  .strict() satisfies z.ZodType<StepRetriedPayload>;
+
+export const RunDegradedPayloadSchema = z
+  .object({
+    type: z.literal("run.degraded"),
+    reason: z.enum(DEGRADE_REASONS),
+    atRound: z.number().int().nonnegative(),
+    detail: z.string(),
+  })
+  .strict() satisfies z.ZodType<RunDegradedPayload>;
+
+export const RunHeartbeatPayloadSchema = z
+  .object({
+    type: z.literal("run.heartbeat"),
+    at: z.number().int().nonnegative(),
+  })
+  .strict() satisfies z.ZodType<RunHeartbeatPayload>;
+
+export const RunEventPayloadSchema = z.discriminatedUnion("type", [
+  RunCreatedPayloadSchema,
+  RunStatusPayloadSchema,
+  StepCreatedPayloadSchema,
+  StepStatusPayloadSchema,
+  StepEndedPayloadSchema,
+  StepRetriedPayloadSchema,
+  RunDegradedPayloadSchema,
+  RunHeartbeatPayloadSchema,
+]) satisfies z.ZodType<RunEventPayload>;
+
+/** Every type the union above covers; the contract test holds it against `RUN_EVENT_TYPES`. */
+export const CONTRACTED_EVENT_TYPES: readonly string[] = RunEventPayloadSchema.options.map(
+  (option) => option.shape.type.value,
+);
+
+export function parseRunEventPayload(input: unknown): Result<RunEventPayload, AppError> {
+  return parseWithSchema(RunEventPayloadSchema, "run event payload", input);
+}

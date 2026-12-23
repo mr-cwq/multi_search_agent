@@ -1,30 +1,148 @@
 import { appError } from "./errors.js";
-import type { AppError } from "./errors.js";
+import type { AppError, AppErrorCode, AppErrorDetails } from "./errors.js";
 import { err, ok } from "./result.js";
 import type { Result } from "./result.js";
 import type { Run, Step } from "./run.js";
 import { canTransition } from "./status.js";
 import type { RunStatus, StepStatus } from "./status.js";
+import type { Usage } from "./usage.js";
 
 /**
  * A Run Event is one immutable fact about a Run. The log is the only source of
  * truth; the Run you read back is a projection of it, never a separate record
  * that could drift.
+ *
+ * The vocabulary is deliberately small and split by what a fact is *about*: a
+ * status change says where something stands, `step.ended` says how one attempt
+ * went and what it cost, `step.retried` says an attempt was given up, and
+ * `run.degraded` / `run.heartbeat` say what happened to the run while it lived.
+ * Nothing is recorded twice — a cost the events already carry is never also a
+ * field on the projection.
  */
-export const RUN_EVENT_TYPES = ["run.created", "run.status", "step.created", "step.status"] as const;
+export const RUN_EVENT_TYPES = [
+  "run.created",
+  "run.status",
+  "step.created",
+  "step.status",
+  "step.ended",
+  "step.retried",
+  "run.degraded",
+  "run.heartbeat",
+] as const;
 
 export type RunEventType = (typeof RUN_EVENT_TYPES)[number];
 
+/** How an attempt can finish. `failed` is an attempt's end, not the step's. */
+export const STEP_OUTCOMES = ["succeeded", "failed", "skipped"] as const;
+
+export type StepOutcome = (typeof STEP_OUTCOMES)[number];
+
+/**
+ * Which failures are worth another attempt. A policy failure (a page that is
+ * too large, a host that blocks us) and a spent budget are decisions, not
+ * accidents: retrying them would spend money to be told the same thing twice.
+ */
+export const RETRY_CLASSES = ["transport", "semantic"] as const;
+
+export type RetryClass = (typeof RETRY_CLASSES)[number];
+
+export interface RunCreatedPayload {
+  readonly type: "run.created";
+  readonly run: Run;
+}
+
+export interface RunStatusPayload {
+  readonly type: "run.status";
+  readonly status: RunStatus;
+}
+
+export interface StepCreatedPayload {
+  readonly type: "step.created";
+  readonly step: Step;
+}
+
+export interface StepStatusPayload {
+  readonly type: "step.status";
+  readonly stepId: string;
+  readonly status: StepStatus;
+  readonly attempts: number;
+}
+
+export interface StepEndedPayload {
+  readonly type: "step.ended";
+  readonly stepId: string;
+  readonly outcome: StepOutcome;
+  /**
+   * Present exactly when the attempt failed: the reason it did. The `| undefined`
+   * is not decoration — `exactOptionalPropertyTypes` distinguishes "no key" from
+   * "key set to undefined", and the contract has to be able to say both.
+   */
+  readonly code?: AppErrorCode | undefined;
+  readonly attempts: number;
+  /** What the call cost, when the attempt cost anything. */
+  readonly usage?: Usage | undefined;
+  /** Points into `step_outputs`; the payload itself never rides in the log. */
+  readonly outputHash?: string | undefined;
+  /** Which price list the micro dollars were computed from. */
+  readonly pricingVersion?: string | undefined;
+}
+
+export interface StepRetriedPayload {
+  readonly type: "step.retried";
+  readonly stepId: string;
+  /** The attempt that is about to run: always one more than the one that failed. */
+  readonly attempt: number;
+  readonly retryClass: RetryClass;
+  readonly delayMs: number;
+  /** The failure that caused the retry, as the code the attempt ended with. */
+  readonly cause: string;
+}
+
+/**
+ * The closed list of ways a run may shrink what it promised. Every one of these
+ * is a decision written in an ADR, not a free-text apology: an operator can
+ * count them, and a report can explain the run's shape from them alone.
+ */
+export const DEGRADE_REASONS = [
+  /** The budget did not stretch to another round (ADR-0009). */
+  "budget_no_new_round",
+  /** The budget halved the queries this round may send (ADR-0009). */
+  "budget_query_halved",
+  /** Planning failed, so the deterministic rewriter stood in (ADR-0011). */
+  "plan_degraded",
+  /** A round failed; the run continues on the evidence it already has. */
+  "round_failed",
+  /** The evidence passed the report budget and was cut (ADR-0013). */
+  "evidence_truncated",
+  /** Not even the reserve could pay for synthesis, so the draft is a list (ADR-0013). */
+  "no_budget_for_synthesis",
+] as const;
+
+export type DegradeReason = (typeof DEGRADE_REASONS)[number];
+
+export interface RunDegradedPayload {
+  readonly type: "run.degraded";
+  readonly reason: DegradeReason;
+  readonly atRound: number;
+  /** The human sentence: what exactly was given up. Never used for control flow. */
+  readonly detail: string;
+}
+
+export interface RunHeartbeatPayload {
+  readonly type: "run.heartbeat";
+  /** Mirrors the event's own `at`: one clock per fact. */
+  readonly at: number;
+}
+
 export type RunEventPayload =
-  | { readonly type: "run.created"; readonly run: Run }
-  | { readonly type: "run.status"; readonly status: RunStatus }
-  | { readonly type: "step.created"; readonly step: Step }
-  | {
-      readonly type: "step.status";
-      readonly stepId: string;
-      readonly status: StepStatus;
-      readonly attempts: number;
-    };
+  | RunCreatedPayload
+  | RunStatusPayload
+  | StepCreatedPayload
+  | StepStatusPayload
+  | StepEndedPayload
+  | StepRetriedPayload
+  | RunDegradedPayload
+  | RunHeartbeatPayload;
 
 /** What a caller hands the store. `seq` and `runId` are the store's to assign. */
 export interface RunEventDraft {
@@ -69,6 +187,10 @@ function illegalStepEdge(event: RunEvent, stepId: string, from: StepStatus, to: 
     event.eventId,
     `step ${stepId} cannot go from ${from} to ${to}`,
   );
+}
+
+function invalidValue(message: string, details: AppErrorDetails): AppError {
+  return appError("E_INPUT_INVALID_VALUE", message, details);
 }
 
 function addStep(current: RunSnapshot, event: RunEvent, step: Step): Result<RunSnapshot, AppError> {
@@ -171,5 +293,219 @@ export function projectEvent(
 
       return moveStep(current, event, payload.stepId, payload.status, payload.attempts);
     }
+
+    case "step.ended": {
+      if (current === null) {
+        return err(notFound(event.runId));
+      }
+
+      return endStep(current, event, payload);
+    }
+
+    case "step.retried": {
+      if (current === null) {
+        return err(notFound(event.runId));
+      }
+
+      return retryStep(current, event, payload);
+    }
+
+    case "run.degraded": {
+      if (current === null) {
+        return err(notFound(event.runId));
+      }
+
+      return degradeRun(current, event, payload);
+    }
+
+    case "run.heartbeat": {
+      if (current === null) {
+        return err(notFound(event.runId));
+      }
+
+      return noteHeartbeat(current, event, payload);
+    }
+
+    default: {
+      // Unreachable through the typed port, but reachable if a log from a newer
+      // build is ever folded (a rollback deploy, a resume that rebuilds state
+      // from `listEvents`). The `never` keeps the compiler in charge: a new
+      // payload type without a case here does not build.
+      const unhandled: never = payload;
+
+      return err(
+        invalidValue(`run ${event.runId} has an event this build cannot read`, {
+          runId: event.runId,
+          payload: JSON.stringify(unhandled),
+        }),
+      );
+    }
   }
 }
+
+/** The end of one attempt: its outcome is where the step now stands. */
+function endStep(
+  current: RunSnapshot,
+  event: RunEvent,
+  payload: StepEndedPayload,
+): Result<RunSnapshot, AppError> {
+  // A failure without a reason, or a success carrying one, is a log that cannot
+  // be read back into an answer: refuse it instead of storing it.
+  if (payload.code !== undefined && payload.outcome !== "failed") {
+    return err(
+      invalidValue(
+        `step ${payload.stepId} ended ${payload.outcome} but carries the code ${payload.code}`,
+        { runId: event.runId, stepId: payload.stepId },
+      ),
+    );
+  }
+
+  if (payload.code === undefined && payload.outcome === "failed") {
+    return err(
+      invalidValue(`step ${payload.stepId} ended failed without saying why`, {
+        runId: event.runId,
+        stepId: payload.stepId,
+      }),
+    );
+  }
+
+  if (!Number.isInteger(payload.attempts) || payload.attempts < 1) {
+    return err(
+      invalidValue(
+        `step ${payload.stepId} ended on attempt ${String(payload.attempts)}, which nobody ran`,
+        { runId: event.runId, stepId: payload.stepId },
+      ),
+    );
+  }
+
+  // The end is the move: exactly one of `step.status` and `step.ended` may
+  // finish an attempt, and the transition table is what enforces that.
+  return moveStep(current, event, payload.stepId, payload.outcome, payload.attempts);
+}
+
+/** Giving up on an attempt: the only event that may rewind a step. */
+function retryStep(
+  current: RunSnapshot,
+  event: RunEvent,
+  payload: StepRetriedPayload,
+): Result<RunSnapshot, AppError> {
+  if (!RETRY_CLASSES.includes(payload.retryClass)) {
+    const retried = RETRY_CLASSES.join("/");
+
+    return err(
+      invalidValue(
+        `step ${payload.stepId} asks for a ${String(payload.retryClass)} retry, only ${retried} are retried`,
+        { runId: event.runId, stepId: payload.stepId },
+      ),
+    );
+  }
+
+  if (!Number.isInteger(payload.delayMs) || payload.delayMs < 0) {
+    return err(
+      invalidValue(
+        `step ${payload.stepId} asks to wait ${String(payload.delayMs)}ms before retrying`,
+        { runId: event.runId, stepId: payload.stepId },
+      ),
+    );
+  }
+
+  if (payload.cause.trim() === "") {
+    return err(
+      invalidValue(`step ${payload.stepId} retried for no stated reason`, {
+        runId: event.runId,
+        stepId: payload.stepId,
+      }),
+    );
+  }
+
+  const step = current.steps.find((candidate) => candidate.id === payload.stepId);
+  if (step === undefined) {
+    return err(
+      appError("E_STORE_NOT_FOUND", `step ${payload.stepId} is not part of run ${current.run.id}`, {
+        runId: current.run.id,
+        stepId: payload.stepId,
+      }),
+    );
+  }
+
+  // A retry continues a story: it may only ever be the attempt after the one
+  // that failed, so the log cannot quietly lose an attempt.
+  if (payload.attempt !== step.attempts + 1) {
+    const next = step.attempts + 1;
+
+    return err(
+      invalidValue(
+        `step ${payload.stepId} has run ${String(step.attempts)} attempt(s), so a retry is attempt ${String(next)}, not ${String(payload.attempt)}`,
+        { runId: current.run.id, stepId: payload.stepId },
+      ),
+    );
+  }
+
+  return moveStep(current, event, payload.stepId, "pending", payload.attempt);
+}
+
+/** What the run gave up, recorded while it is still working. */
+function degradeRun(
+  current: RunSnapshot,
+  event: RunEvent,
+  payload: RunDegradedPayload,
+): Result<RunSnapshot, AppError> {
+  if (!DEGRADE_REASONS.includes(payload.reason)) {
+    return err(
+      invalidValue(
+        `run ${event.runId} degraded for an unknown reason "${String(payload.reason)}"`,
+        { runId: event.runId },
+      ),
+    );
+  }
+
+  if (!Number.isInteger(payload.atRound) || payload.atRound < 0) {
+    return err(
+      invalidValue(
+        `run ${event.runId} degraded at round ${String(payload.atRound)}, which is not a round`,
+        { runId: event.runId },
+      ),
+    );
+  }
+
+  // A degrade is a decision taken while working. After the run has stopped
+  // there is nothing left to shrink, and the note would only muddy the log.
+  if (current.run.status !== "running") {
+    return err(
+      conflict(
+        event.runId,
+        event.eventId,
+        `run ${event.runId} is ${current.run.status}; only a running run can degrade`,
+      ),
+    );
+  }
+
+  return ok(noteFact(current, event));
+}
+
+/** "I am still here": the only claim a heartbeat makes. */
+function noteHeartbeat(
+  current: RunSnapshot,
+  event: RunEvent,
+  payload: RunHeartbeatPayload,
+): Result<RunSnapshot, AppError> {
+  // Two timestamps that disagree would mean the liveness judgement has two
+  // answers; the heartbeat's whole job is to give it exactly one.
+  if (payload.at !== event.at) {
+    return err(
+      invalidValue(
+        `heartbeat of run ${event.runId} says ${String(payload.at)} but was logged at ${String(event.at)}`,
+        { runId: event.runId },
+      ),
+    );
+  }
+
+  return ok(noteFact(current, event));
+}
+
+/** A fact that moves nothing but the log's own cursor. */
+function noteFact(current: RunSnapshot, event: RunEvent): RunSnapshot {
+  return { run: current.run, steps: current.steps, lastSeq: event.seq };
+}
+
+

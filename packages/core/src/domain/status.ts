@@ -27,11 +27,17 @@ export const RUN_TRANSITIONS: Readonly<Record<RunStatus, readonly RunStatus[]>> 
   cancelled: [],
 };
 
+/**
+ * `failed: ["pending"]` is the one exception in this file, and it is ADR-0007's:
+ * `failed` is the end of an *attempt*, not of the step, so a step that failed
+ * may wait for another attempt. Nothing else rewinds: `succeeded` and `skipped`
+ * stay terminal, and no status may go back to running from a finished one.
+ */
 export const STEP_TRANSITIONS: Readonly<Record<StepStatus, readonly StepStatus[]>> = {
   pending: ["running", "skipped"],
   running: ["succeeded", "failed"],
   succeeded: [],
-  failed: [],
+  failed: ["pending"],
   skipped: [],
 };
 
@@ -44,3 +50,4 @@ export function canTransition(kind: "run" | "step", from: string, to: string): b
 
   return allowed !== undefined && allowed.includes(to);
 }
+
