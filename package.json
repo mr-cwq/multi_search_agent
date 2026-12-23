@@ -13,6 +13,8 @@
     "lint": "eslint .",
     "test": "vitest run --exclude \"test/guards/**\"",
     "test:coverage": "vitest run --exclude \"test/guards/**\" --coverage",
+    "test:eval": "vitest run --config vitest.eval.config.ts",
+    "eval:seed": "vitest run --config vitest.seed.config.ts",
     "negative": "vitest run test/guards",
     "audit": "pnpm audit --prod --audit-level high",
     "gate:s0": "node scripts/gate.mjs",

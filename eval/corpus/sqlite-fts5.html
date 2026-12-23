@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>How FTS5 ranks a match, and why the default order surprises people</title>
+  </head>
+  <body>
+    <header>
+      <a href="/">Storage Notes</a>
+      <nav><a href="/topics/fts">Full text</a> <a href="/topics/wal">Write ahead</a></nav>
+    </header>
+    <main>
+      <article>
+        <h1>How FTS5 ranks a match, and why the default order surprises people</h1>
+        <p class="byline">Storage Notes, 4 March 2026</p>
+        <p>
+          FTS5 is a virtual table, and every query against it is answered from an inverted index
+          whose keys are tokens and whose values are posting lists of row ids and positions. The
+          match operator takes an expression rather than a bag of words, so a quoted string is a
+          phrase and an unquoted one is a conjunction, and the difference between the two is the most
+          common source of "why did this page rank first" questions. Ranking itself is BM25 unless
+          the table declares otherwise, which means a row's score falls as the term appears in more
+          rows and rises as it appears more often in this one.
+        </p>
+        <p>
+          The part that is easy to miss is that BM25 here is computed per column when the table has
+          more than one, and multiplied by a weight you choose at query time. A table that indexes
+          the title and the body as separate columns therefore ranks a title hit above a body hit
+          only if you say so: without a weight the columns are treated as one bag and the title's
+          brevity makes it score worse, not better. This is why a search that looked sensible in a
+          prototype can look broken once the corpus grows and long pages dominate.
+        </p>
+        <p>
+          Nothing about the ranking is a black box: the index exposes a function that returns the
+          BM25 score for a row, so a query can order by it explicitly, add a recency tiebreak, or
+          hand the scores to a caller that wants to re-rank them. The one thing it cannot do is
+          explain a score in words, so the honest way to debug an odd order is to ask for the score
+          and compare two rows rather than to guess at the tokenizer. Rebuilding the index is cheap
+          enough that a changed tokenizer should be treated as a rebuild, not a migration.
+        </p>
+      </article>
+    </main>
+    <footer><p>Storage Notes is written by one person and corrected by many.</p></footer>
+  </body>
+</html>

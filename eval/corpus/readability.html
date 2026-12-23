@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>How an article extractor decides which part of the page is the article</title>
+  </head>
+  <body>
+    <header>
+      <a href="/">Crawl Notes</a>
+      <nav><a href="/topics/politeness">Politeness</a> <a href="/topics/extraction">Extraction</a></nav>
+    </header>
+    <main>
+      <article>
+        <h1>How an article extractor decides which part of the page is the article</h1>
+        <p class="byline">Crawl Notes, 8 January 2026</p>
+        <p>
+          The usual approach scores candidate blocks rather than looking for a container with a
+          promising class name. Sentences and commas add to a block's score, links subtract from it,
+          and the score is shared with the parent so that a paragraph inside a paragraph still counts
+          for the whole. The winner is then cleaned: unlikely tags go, forms and navigation go,
+          headers that repeat the title go, and what is left is read back as text with its own
+          paragraph boundaries intact.
+        </p>
+        <p>
+          Two consequences follow, and both bite in production. A page whose prose is split across
+          sibling divs with no shared parent scores badly and extracts as a stub, which looks like a
+          broken extractor but is really a page that hid its structure. A page that is mostly a list
+          of links — a tag page, a search result — scores near zero on every block, and the honest
+          answer for it is "there is no article here", not a fallback that returns the navigation.
+        </p>
+        <p>
+          The quality signal worth keeping is not the extractor's own confidence but the ratio of
+          prose to markup and the length of what came out. Below a couple of hundred characters of
+          text there is nothing worth quoting; above a few percent of replacement characters the page
+          was decoded with the wrong encoding and every quote taken from it would be wrong in a way
+          that survives review. Both are cheap to compute and both are reasons to record a skip
+          rather than to store a document nobody can cite.
+        </p>
+      </article>
+    </main>
+    <footer><p>Crawl Notes collects what breaks at scale.</p></footer>
+  </body>
+</html>

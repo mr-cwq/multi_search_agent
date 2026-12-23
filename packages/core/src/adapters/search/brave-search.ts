@@ -141,8 +141,14 @@ function toHit(raw: unknown): SearchHit | null {
   };
 }
 
-/** The production transport: one GET, body read as text, parsed if it is JSON. */
-const fetchJson: JsonFetch = async (jsonRequest: JsonRequest): Promise<JsonReply> => {
+/**
+ * The production transport: one GET, body read as text, parsed if it is JSON.
+ *
+ * Exported because recording needs to wrap the real transport rather than
+ * restate it — a cassette of a transport that is not the one in production
+ * would be a cassette of a different program.
+ */
+export const braveJsonFetch: JsonFetch = async (jsonRequest: JsonRequest): Promise<JsonReply> => {
   const response = await request(jsonRequest.url, {
     method: "GET",
     headers: jsonRequest.headers,
@@ -171,7 +177,7 @@ function clampLimit(limit: number | undefined): number {
 export function createBraveSearchPort(options: BraveSearchOptions): SearchPort {
   const endpoint = options.endpoint ?? DEFAULT_BRAVE_ENDPOINT;
   const timeoutMs = options.timeoutMs ?? DEFAULT_BRAVE_TIMEOUT_MS;
-  const transport = options.json ?? fetchJson;
+  const transport = options.json ?? braveJsonFetch;
 
   return {
     async search(

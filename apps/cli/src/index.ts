@@ -5,18 +5,36 @@ import {
   APP_NAME,
   APP_VERSION,
   appError,
+  braveJsonFetch,
   createBraveSearchPort,
+  createCassetteCollector,
+  createDeterministicRewriter,
   createLogger,
+  createMemoryEvidenceStore,
+  createPoliteFetcher,
+  createReadabilityExtractor,
+  createRobotsParser,
+  createRobotsPolicy,
   createRun,
+  createSystemClock,
+  createSystemResolver,
+  createUndiciFetchPort,
+  DEFAULT_USER_AGENT,
   exitCodeFor,
+  expectedRunOf,
   inspectRun,
   loadConfig,
   maskSecrets,
   migrateDatabase,
   newRunId,
+  openCassetteStore,
   openSqliteRunStore,
   readConfigFile,
+  recordRetrieval,
+  recordingJsonFetch,
+  resolveTarget,
   searchKeyOf,
+  sha256Hex,
 } from "@msa/core";
 import type {
   AppError,
@@ -42,6 +60,7 @@ const USAGE = [
   "  run create --question  create a run and print its id",
   "  inspect <run-id>        print a run's status and event timeline",
   "  search --query <text>   search the web and print the hits as JSON",
+  "  eval record             run one question live and write a cassette",
   "",
   "options:",
   "  -h, --help             show this help",
@@ -50,6 +69,7 @@ const USAGE = [
   "  --db <path>            database file (default: <data-dir>/msa.sqlite)",
   "  --question <text>      the question a new run researches",
   "  --query <text>         the query a search sends",
+  "  --out <dir>            the cassette directory `eval record` writes",
   "  --base-url <url>       LLM endpoint",
   "  --model <name>         model id",
   "  --log-level <level>    debug | info | warn | error",
@@ -80,6 +100,7 @@ function parseCli(argv: readonly string[]) {
       db: { type: "string" },
       question: { type: "string" },
       query: { type: "string" },
+      out: { type: "string" },
       "base-url": { type: "string" },
       model: { type: "string" },
       "log-level": { type: "string" },
@@ -333,6 +354,92 @@ async function searchCommand(values: Values): Promise<number> {
   return 0;
 }
 
+/**
+ * Recording a cassette from a live run: the whole production chain — a real key,
+ * a real provider, real sockets, robots.txt and politeness included — with the
+ * two ports that touch the outside world wrapped so their answers are kept.
+ *
+ * This is the entry point `eval/README.md` points at when a cassette has to be
+ * made from something other than the authored corpus. `pnpm eval:seed` covers the
+ * corpus itself, because that recording must be reproducible and a live search is
+ * not.
+ */
+async function evalRecordCommand(values: Values): Promise<number> {
+  const question = typeof values["question"] === "string" ? values["question"].trim() : "";
+  if (question === "") {
+    return report(appError("E_INPUT_INVALID_VALUE", "eval record needs --question", { field: "question" }));
+  }
+
+  const outValue = values["out"];
+  const out = typeof outValue === "string" ? resolve(outValue) : undefined;
+  if (out === undefined) {
+    return report(appError("E_INPUT_INVALID_VALUE", "eval record needs --out <dir>", { field: "out" }));
+  }
+
+  const loaded = await effectiveConfig(values);
+  if (!loaded.ok) {
+    return report(loaded.error);
+  }
+
+  const key = searchKeyOf(loaded.value);
+  if (!key.ok) {
+    return report(key.error);
+  }
+
+  const collector = createCassetteCollector();
+  const resolver = createSystemResolver();
+  const clock = createSystemClock();
+  const resolveUrl = (url: string) => resolveTarget(resolver, url);
+  const port = createUndiciFetchPort({ resolve: resolveUrl });
+  const robots = createRobotsPolicy({
+    port,
+    resolve: resolveUrl,
+    parser: createRobotsParser(),
+    clock,
+    userAgent: DEFAULT_USER_AGENT,
+  });
+
+  const recorded = await recordRetrieval(
+    question,
+    {
+      rewriter: createDeterministicRewriter(),
+      search: createBraveSearchPort({
+        apiKey: key.value,
+        json: recordingJsonFetch(braveJsonFetch, collector),
+      }),
+      resolve: resolveUrl,
+      fetcher: createPoliteFetcher({ port, robots, clock }),
+      extractor: createReadabilityExtractor(),
+      store: createMemoryEvidenceStore(),
+      clock,
+      hash: sha256Hex,
+    },
+    collector,
+  );
+
+  if (!recorded.ok) {
+    return report(recorded.error);
+  }
+
+  const { cassette, retrieval } = recorded.value;
+
+  openCassetteStore(out).save(cassette, expectedRunOf(retrieval, sha256Hex));
+
+  process.stdout.write(
+    [
+      `recorded ${out}`,
+      `question ${question}`,
+      `documents ${String(retrieval.documents.length)}`,
+      `evidence ${String(retrieval.evidence.length)}`,
+      `fetches ${String(retrieval.fetches.succeeded)}/${String(retrieval.fetches.attempted)}`,
+      `exchanges ${String(cassette.exchanges.length)}`,
+      `skips ${String(retrieval.skips.length)}`,
+    ].join("\n") + "\n",
+  );
+
+  return 0;
+}
+
 async function main(argv: readonly string[]): Promise<number> {
   let parsed: ReturnType<typeof parseCli>;
   try {
@@ -374,6 +481,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return argument === "create" ? createRunCommand(values) : unknownCommand();
     case "search":
       return searchCommand(values);
+    case "eval":
+      return argument === "record" ? evalRecordCommand(values) : unknownCommand();
     case "inspect":
       return inspectCommand(values, argument);
     default:

@@ -1,0 +1,60 @@
+{
+  "documents": [
+    "http://corpus.eval/p/readability",
+    "http://corpus.eval/p/sqlite-fts5",
+    "http://corpus.eval/p/node-sqlite",
+    "http://corpus.eval/p/zh-zhengju"
+  ],
+  "evidence": [
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 0,
+      "quoteHash": "cd093086c71e8bc77b14ea582546d61fa07d78a8ba197cf91eb6a909a019d872"
+    },
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 470,
+      "quoteHash": "962dd35c8d60177fb7a16c6c6be5c576c637cf2111f405acf9683d8721d72dbe"
+    },
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 920,
+      "quoteHash": "06e6cabf27eb550e1469a4ca848fa963e3dcfaa23fd3cd368bb6fb97559cc03f"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-fts5",
+      "offset": 0,
+      "quoteHash": "4630e742e7a095f1939930775a72c2c76551d2ac99090a84bd538cb8edaff33f"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-fts5",
+      "offset": 586,
+      "quoteHash": "881d2a2f10fa32651bdf07b912e0b2c70676aa10e2fb5c51fd1f9a0cce448952"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-fts5",
+      "offset": 1104,
+      "quoteHash": "8d6760d5bb85d7e562b6e5844bbc924150c5a57359943c22fb133e7311e73612"
+    },
+    {
+      "url": "http://corpus.eval/p/node-sqlite",
+      "offset": 0,
+      "quoteHash": "fa8fb471490e1d59826d58acdb739682c4b94dda6c2084b0ac3099cf36d22c51"
+    },
+    {
+      "url": "http://corpus.eval/p/node-sqlite",
+      "offset": 564,
+      "quoteHash": "5e04d0cd4aca1bff533645041c499ccd0f3eca1e4a7884e502aa55dbb6c407ed"
+    },
+    {
+      "url": "http://corpus.eval/p/node-sqlite",
+      "offset": 1077,
+      "quoteHash": "128ce2b30b510fcea6003cecd82923988d2adfbdc2a94854f28fff629beed198"
+    },
+    {
+      "url": "http://corpus.eval/p/zh-zhengju",
+      "offset": 0,
+      "quoteHash": "bcf8a38b38aea4dbd03317f3ac66a177ac4d7e14ef81ee15ba3967da7ce68a99"
+    }
+  ]
+}

@@ -28,6 +28,7 @@ describe("the fetch reason vocabulary", () => {
       "no_article",
       "over_budget",
       "near_duplicate",
+      "cassette_miss",
     ]);
   });
 

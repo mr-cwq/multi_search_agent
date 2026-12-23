@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Node's built-in SQLite, two years in: what it does and does not promise</title>
+  </head>
+  <body>
+    <header>
+      <a href="/">Storage Notes</a>
+      <nav><a href="/topics/fts">Full text</a> <a href="/topics/wal">Write ahead</a></nav>
+    </header>
+    <main>
+      <article>
+        <h1>Node's built-in SQLite, two years in: what it does and does not promise</h1>
+        <p class="byline">Storage Notes, 21 November 2025</p>
+        <p>
+          The bundled module removes the native build step that made a database dependency awkward
+          in a container: no prebuilt binary to match to an ABI, no compiler in the image. What it
+          promises is narrower than people assume. The synchronous API is the same shape as the
+          long-standing third-party binding, which is to say that every call blocks the thread, and a
+          statement that takes twenty milliseconds takes twenty milliseconds of your event loop. For
+          a CLI or a background worker that is the right trade; for a request handler it is a
+          decision to be made on purpose.
+        </p>
+        <p>
+          Feature parity is the other half of the story. The bundled build enables the extensions its
+          authors chose to enable, so full-text search may or may not be present depending on the
+          release, and a module that is absent does not fail at import time but at the first query
+          that needs it. Anything that depends on a compile-time option — a custom collation, a
+          statistics extension, a JSON function from a newer release — belongs behind a startup check
+          that runs one query and fails loudly, rather than behind a hope.
+        </p>
+        <p>
+          Backups are the part where the two worlds differ most. With a file and a file system you
+          copy the database and hope the copy is consistent; with a handle you can ask the engine to
+          write a consistent snapshot into another file while the process keeps writing. A pipeline
+          that has been doing the first for years will not notice the second exists, and the failure
+          mode of the first is silent: a copy taken mid-write restores to a database that opens and
+          then disagrees with itself.
+        </p>
+      </article>
+    </main>
+    <footer><p>Storage Notes is written by one person and corrected by many.</p></footer>
+  </body>
+</html>

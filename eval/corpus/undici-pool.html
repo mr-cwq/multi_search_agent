@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A connection pool is a promise about someone else's server</title>
+  </head>
+  <body>
+    <header>
+      <a href="/">Crawl Notes</a>
+      <nav><a href="/topics/politeness">Politeness</a> <a href="/topics/pooling">Pooling</a></nav>
+    </header>
+    <main>
+      <article>
+        <h1>A connection pool is a promise about someone else's server</h1>
+        <p class="byline">Crawl Notes, 30 April 2026</p>
+        <p>
+          Reusing connections is the cheapest performance win in a crawler and the easiest way to
+          become a bad citizen. A pooled client keeps a socket open per origin and pipelines requests
+          down it, which is good for latency and terrible for a host that asked you to slow down:
+          keep-alive means your arrival rate is set by your loop, not by the cost of a handshake, and
+          a loop with nothing to wait for will saturate whatever it is pointed at. The pool is not
+          the problem; the pool without a per-host limit is.
+        </p>
+        <p>
+          The knobs that matter are connections per origin, requests in flight per connection, and
+          how long an idle socket is kept. Concurrency above one per origin turns a polite crawler
+          into a small denial of service, because two requests in flight are two requests the host
+          has to answer at once no matter how evenly you spaced their starts. Setting that to one and
+          spacing the starts by a fixed gap is the whole of politeness for most sites, and it is the
+          setting people skip because the default looked reasonable.
+        </p>
+        <p>
+          There is a second reason to cap concurrency: failure handling. A pool with eight sockets in
+          flight against one host turns a single bad minute into eight timeouts, eight retries and a
+          burst that looks like an attack from the host's side of the wall. With one, a timeout costs
+          one timeout, the queue behind it is visible, and cancelling the work actually closes the
+          socket instead of leaving seven requests to finish into a result nobody will read.
+        </p>
+      </article>
+    </main>
+    <footer><p>Crawl Notes collects what breaks at scale.</p></footer>
+  </body>
+</html>

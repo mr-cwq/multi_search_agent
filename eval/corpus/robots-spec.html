@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>robots.txt is a request, not a lock, and crawl-delay is not in the standard</title>
+  </head>
+  <body>
+    <header>
+      <a href="/">Crawl Notes</a>
+      <nav><a href="/topics/politeness">Politeness</a> <a href="/topics/robots">robots.txt</a></nav>
+    </header>
+    <main>
+      <article>
+        <h1>robots.txt is a request, not a lock, and crawl-delay is not in the standard</h1>
+        <p class="byline">Crawl Notes, 17 May 2026</p>
+        <p>
+          The file describes what a crawler may fetch, and the only enforcement is the crawler's own
+          agreement to obey it. Longest match wins: a rule for a specific path beats a rule for the
+          directory, and between two rules of equal length the more permissive one is the one that
+          normally applies. A file that does not exist is permission, a file that returns a server
+          error is not, and a site that answers five hundred to every request has said something
+          about itself that a polite crawler should believe.
+        </p>
+        <p>
+          Crawl-delay is the awkward part. It was never part of the published specification, so a
+          parser that ignores it is not wrong, and a crawler that honours it is making a courtesy
+          rather than following a rule. Treating it as a number of seconds between requests to one
+          host is the common reading, and treating a missing one as zero is how a small site gets a
+          hundred requests in a minute. The defensible choice is a floor of your own that no file can
+          talk you below.
+        </p>
+        <p>
+          Grouping is where hand-written files go wrong. A group is a set of user-agent lines
+          followed by rules, a crawler obeys the most specific group that matches its own name, and
+          the wildcard group applies only to crawlers that matched nothing else. Files that repeat a
+          user-agent line in two blocks, or that put a rule before any user-agent line, are common
+          enough that a parser has to decide what they mean rather than reject them — and the answer
+          that keeps a crawler out of trouble is to treat the unparseable tail as disallowed.
+        </p>
+      </article>
+    </main>
+    <footer><p>Crawl Notes collects what breaks at scale.</p></footer>
+  </body>
+</html>

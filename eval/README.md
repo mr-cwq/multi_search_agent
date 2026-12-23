@@ -1,0 +1,113 @@
+# The eval area
+
+Ten questions, each with a recorded run, replayed through the production pipeline.
+
+```
+eval/
+  regression.json        the set: id, question, kind, floors, sources
+  corpus/*.html          the pages the recordings were made from
+  cassettes/<id>/        one recording per question (see below)
+  support/               the world, the reader, the replay rig, the recorder
+  eval.test.ts           the set, replayed and judged
+  record.test.ts         record → replay reproducibility
+  seed.test.ts           writes cassettes/ (only with MSA_SEED=1)
+```
+
+```
+pnpm test:eval     # replay all ten questions and judge them
+pnpm eval:seed     # re-record all ten into eval/cassettes/
+```
+
+## What a cassette is
+
+```
+<id>/search.json           the question, recordedAt, one entry per provider exchange
+<id>/pages.json            the manifest: url, status, type, charset, bytes, file
+<id>/pages/<sha>.html.gz   the page's raw HTML, named by the SHA-256 of its URL
+<id>/expected.json         what the recording produced: documents and quote digests
+```
+
+Raw HTML, not extracted text: a replay feeds the bytes back into the real
+`Readability` extractor, so a change in the extractor shows up as drift instead of
+passing unnoticed. The provider body is kept verbatim for the same reason — a
+replay goes through `createBraveSearchPort`, so Brave's field names are still
+exercised.
+
+Each cassette is self-contained and readable with `jq` and `zcat`. Deleting one
+`pages/*.html.gz` is a supported state: the file loads, the page is reported as
+missing, and the question fails on `minFetchSuccessRate` instead of the eval
+refusing to start. That is how the fetch-rate floor is proven to be load-bearing.
+
+## Why replay is exact
+
+Three things are pinned so that a replay is a fixed point:
+
+- **The clock.** `recordedAt` is stored, and replay freezes the clock there.
+  Selection weighs a page's age, so without this the same cassette would rank
+  differently a month later and report a regression that never happened.
+- **The URLs.** The corpus is served on loopback under the fake origin
+  `http://corpus.eval`, and the recorder relabels every page it keeps. Document
+  identity is therefore stable across machines and ports.
+- **The dates.** `FIXED_NOW` in `support/world.ts` is the instant every recording
+  pretends to have happened, so re-seeding is byte-identical.
+
+Replay opens no socket and reads no key. `replayResolve()` answers every URL with
+a documentation address (TEST-NET-3) and `replayFetcher()` serves from the
+cassette, which is why the SSRF gate is not run in replay: there is nothing to
+dial and nothing to protect. `eval.test.ts` proves the no-network property with a
+live corpus site that must stay silent and a `fetch` that throws.
+
+## The set
+
+`regression.json` holds ten questions across six kinds — fact, multi-hop, recency,
+chinese, english, robots-sensitive — each with four sources, `minEvidence` 8,
+`minFetchSuccessRate` 0.8 and `maxAvgPageBytes` 2 MiB.
+
+A question may lower `minEvidence` only with a `why`; `parseRegression` refuses a
+lowered floor that does not explain itself, because a quietly lowered bar is
+exactly the drift the set exists to catch.
+
+Every question is judged on five things: the evidence floor, at least three
+distinct documents, the fetch success rate, the average page size, and — beyond
+the ticket's four — whether the replay reproduces the recording's own evidence,
+compared as `url | offset | sha256(quote)`.
+
+That last rule is why a pipeline change means re-recording: the set measures
+agreement with a recording, not just volume. When behaviour is *meant* to change,
+run `pnpm eval:seed`, read the diff in `expected.json`, and commit both.
+
+## The corpus
+
+Eight authored pages (`corpus/*.html`) about sqlite full-text search, write-ahead
+logging, `node:sqlite`, `undici` pooling, article extraction, robots.txt, Chinese
+segmentation and offset-anchored evidence. Authored rather than captured: a public
+repository re-serving real articles would be a copyright, link-rot and privacy
+problem at once, and what this set has to prove is that the pipeline still reads a
+page and still finds the same passages.
+
+Each page carries a masthead, navigation and footer that the extractor must skip,
+and three paragraphs of at least 200 characters. Six pages carry a `page_age` in
+their recorded hit and two do not, so both the dated and the undated selection
+paths run.
+
+## Recording something else
+
+`pnpm eval:seed` records the corpus, offline and reproducibly. To record a real
+run — a real provider, real sockets, robots.txt and politeness included — use the
+CLI:
+
+```
+MSA_API_KEY=… pnpm msa eval record --question "…" --out eval/cassettes/<id>
+```
+
+It prints the document, passage and fetch counts and writes the same four files.
+A cassette made this way will not replay inside the set's thresholds unless it is
+added to `regression.json` with floors that fit it, and it will drift as the real
+pages change — which is why the committed set is the authored corpus.
+
+## Adding a question
+
+1. Add the page(s) to `corpus/`, if the existing eight do not cover the topic.
+2. Add an entry to `regression.json` with its `sources` and floors.
+3. `pnpm eval:seed` — this writes `cassettes/<id>/` and prints the counts.
+4. `pnpm test:eval` — every question, including the new one, must pass.

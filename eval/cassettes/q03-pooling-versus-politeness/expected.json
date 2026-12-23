@@ -1,0 +1,70 @@
+{
+  "documents": [
+    "http://corpus.eval/p/undici-pool",
+    "http://corpus.eval/p/robots-spec",
+    "http://corpus.eval/p/sqlite-wal",
+    "http://corpus.eval/p/readability"
+  ],
+  "evidence": [
+    {
+      "url": "http://corpus.eval/p/undici-pool",
+      "offset": 0,
+      "quoteHash": "1f379ccc74b0f9be70e897fd3199ace96577fb51b1c51e8185321fdcb7ba2a3f"
+    },
+    {
+      "url": "http://corpus.eval/p/undici-pool",
+      "offset": 501,
+      "quoteHash": "c49084f5cb3e8141bd62a193e40562acd19c10fcf3fe3424480fd3e35ed616f3"
+    },
+    {
+      "url": "http://corpus.eval/p/undici-pool",
+      "offset": 1011,
+      "quoteHash": "15eb5e3a6aca9b30eab0c51a0abe7cdbfe1f4577553521c976723f4c3b6b6ec5"
+    },
+    {
+      "url": "http://corpus.eval/p/robots-spec",
+      "offset": 0,
+      "quoteHash": "134b8b5dfdd312e7245d447fe3fbd37c0d5fa0a7d20feb9fafbd26ac5bfa643c"
+    },
+    {
+      "url": "http://corpus.eval/p/robots-spec",
+      "offset": 498,
+      "quoteHash": "5e7b9b6a12a61a624640cb1947612ee355b6daf8f98e62a2d8a5abde35f877c6"
+    },
+    {
+      "url": "http://corpus.eval/p/robots-spec",
+      "offset": 962,
+      "quoteHash": "65a43fbde6b33b1408c89c7e2b7ef8b766cdf6a2cc035ba284d8b096cb46d783"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-wal",
+      "offset": 0,
+      "quoteHash": "19c00020ebc78e5518510c90e2f357d09b4c90539069bd9010c936a12a5c54dd"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-wal",
+      "offset": 511,
+      "quoteHash": "c7d4b63f9b62e50e572c0a37b09d1f8d4943c6eb70d406a61035b0653392bd23"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-wal",
+      "offset": 1017,
+      "quoteHash": "7422f4d307a25f3493bc1ee026e94afd62f4e847f75b37d0b242d9344dd233c7"
+    },
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 0,
+      "quoteHash": "cd093086c71e8bc77b14ea582546d61fa07d78a8ba197cf91eb6a909a019d872"
+    },
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 470,
+      "quoteHash": "962dd35c8d60177fb7a16c6c6be5c576c637cf2111f405acf9683d8721d72dbe"
+    },
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 920,
+      "quoteHash": "06e6cabf27eb550e1469a4ca848fa963e3dcfaa23fd3cd368bb6fb97559cc03f"
+    }
+  ]
+}

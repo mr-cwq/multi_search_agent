@@ -1,0 +1,36 @@
+{
+  "pages": [
+    {
+      "url": "http://corpus.eval/p/readability",
+      "status": 200,
+      "mediaType": "text/html",
+      "charset": "utf-8",
+      "bytes": 2298,
+      "file": "0cce728c5346fb4c9c9686ae4176835b611caeb29f5bf21f0e2fa87c0e8189b1.html.gz"
+    },
+    {
+      "url": "http://corpus.eval/p/robots-spec",
+      "status": 200,
+      "mediaType": "text/html",
+      "charset": "utf-8",
+      "bytes": 2386,
+      "file": "dea13be07beed1c4634c51474bd19495f3fa1eba71c3155e0cae3ebf9994cdf5.html.gz"
+    },
+    {
+      "url": "http://corpus.eval/p/zh-zhengju",
+      "status": 200,
+      "mediaType": "text/html",
+      "charset": "utf-8",
+      "bytes": 2085,
+      "file": "7323c900b7991a0a0b17975b60fc33587dc6557dac2ccf81f107e76286bc0ab6.html.gz"
+    },
+    {
+      "url": "http://corpus.eval/p/zh-fenci",
+      "status": 200,
+      "mediaType": "text/html",
+      "charset": "utf-8",
+      "bytes": 2125,
+      "file": "70f54296c0f33a6ea16af8e2b699338ad80a267f1e9e418df0727dbdf1735719.html.gz"
+    }
+  ]
+}

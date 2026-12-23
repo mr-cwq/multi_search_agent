@@ -33,7 +33,7 @@ _Avoid_: Expansion, Paraphrase, Reformulation
 _Avoid_: Fallback, Throttle, Kill switch
 
 **Fetch Skip**:
-一个没有变成 Evidence 的 URL，带 reason 留下来，且不使 Run 失败。两种来源：策略先拒（SSRF、robots、超预算），或者抓到了却读不下去（404、正文抽不出、与已留页面近似重复）。前者带 error code 便于定位；`over_budget` 与 `near_duplicate` 是运行的决定而非失败，code 为空。
+一个没有变成 Evidence 的 URL，带 reason 留下来，且不使 Run 失败。两种来源：策略先拒（SSRF、robots、超预算），或者抓到了却读不下去（404、正文抽不出、与已留页面近似重复）。前者带 error code 便于定位；`over_budget` 与 `near_duplicate` 是运行的决定而非失败，code 为空。`cassette_miss` 只由回放产生：Cassette 里没有这一页。
 _Avoid_: Error, Drop, Ignore, Failure
 
 ## 执行角色
@@ -114,6 +114,14 @@ _Avoid_: Quota, Spend limit
 Run 的交付物，由 Markdown 正文与结构化 Claim / Citation / Evidence 集合共同构成，只有通过 Support Gate 才成立。
 _Avoid_: Output, Answer, Summary
 
+**Cassette**:
+一次 Run 的外部输入留档：每个查询的 provider 响应体，以及每个被接受页面的原始 HTML，按规范化 URL 存放。它只在两个对外端口上记录（搜索传输层与抓取器），因此回放走的是同一条生产代码路径，而不是另写一份。
+_Avoid_: Fixture, Mock, Snapshot, Recording
+
+**Replay**:
+用 Cassette 代替网络跑一次 `retrieve`：时钟冻结在 `recordedAt`，URL 与页面全部来自留档，不开 socket、不读密钥。回放与录制用同一套抽取器与选择策略，所以它能红在代码上，而不是红在夹具上。
+_Avoid_: Mock run, Offline mode, Simulation
+
 **Regression Set**:
-一组固定的研究问题及其验收断言，用于每次改动后判断 Run 成功率是否回退。
+一组固定的研究问题及其验收断言，用于每次改动后判断 Run 成功率是否回退。每题带 `minEvidence`、`minFetchSuccessRate`、`maxAvgPageBytes`，并额外比对「回放产出的 Evidence 集合是否等于录制时的那一份」；降低下限必须写明 `why`。
 _Avoid_: Test suite, Benchmark, Eval set

@@ -1,0 +1,262 @@
+{
+  "question": "证据为什么要锚定在原文偏移上",
+  "recordedAt": 1797724800000,
+  "exchanges": [
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=%E8%AF%81%E6%8D%AE%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81%E9%94%9A%E5%AE%9A%E5%9C%A8%E5%8E%9F%E6%96%87%E5%81%8F%E7%A7%BB%E4%B8%8A&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/zh-zhengju",
+              "title": "证据为什么要逐字落在原文的偏移上",
+              "description": "一条\"证据\"如果只是屏幕上的一句话，它就退化成了一条引用：读者无法判断它是原文、是概括，还是模型顺手写下的。把证据定义成原文的一段切片，并同时记下它在这份正文里的起始偏移，复核就变成一个可以机械执行的检查——取文档正文，从偏移处截取同样长度的字符串，与证据逐字比对，相等即成立。这条检查不需要模型、不需要网络，也不依赖当"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/zh-fenci",
+              "title": "中文检索为什么要按字符切分，而不是按词",
+              "description": "按词切分看起来是天经地义的做法：把句子切成词，用词建索引，和英文一模一样。问题在于中文没有空格，切词本身就是一个需要判断的步骤，而任何切词器都会在某些句子上给出与另一个切词器不同的答案。索引按一种切法建立、查询按另一种切法切分，就会出现\"库里明明有这句话却搜不到\"的情况，而且这种失败是静默的：召回率下降，报错为零。"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=%E8%AF%81%E6%8D%AE%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81%E9%94%9A%E5%AE%9A%E5%9C%A8%E5%8E%9F%E6%96%87%E5%81%8F%E7%A7%BB%E4%B8%8A+%E5%AE%9A%E4%B9%89&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/zh-zhengju",
+              "title": "证据为什么要逐字落在原文的偏移上",
+              "description": "一条\"证据\"如果只是屏幕上的一句话，它就退化成了一条引用：读者无法判断它是原文、是概括，还是模型顺手写下的。把证据定义成原文的一段切片，并同时记下它在这份正文里的起始偏移，复核就变成一个可以机械执行的检查——取文档正文，从偏移处截取同样长度的字符串，与证据逐字比对，相等即成立。这条检查不需要模型、不需要网络，也不依赖当"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/zh-fenci",
+              "title": "中文检索为什么要按字符切分，而不是按词",
+              "description": "按词切分看起来是天经地义的做法：把句子切成词，用词建索引，和英文一模一样。问题在于中文没有空格，切词本身就是一个需要判断的步骤，而任何切词器都会在某些句子上给出与另一个切词器不同的答案。索引按一种切法建立、查询按另一种切法切分，就会出现\"库里明明有这句话却搜不到\"的情况，而且这种失败是静默的：召回率下降，报错为零。"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=%E8%AF%81%E6%8D%AE%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81%E9%94%9A%E5%AE%9A%E5%9C%A8%E5%8E%9F%E6%96%87%E5%81%8F%E7%A7%BB%E4%B8%8A+%E5%8E%9F%E7%90%86&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/zh-zhengju",
+              "title": "证据为什么要逐字落在原文的偏移上",
+              "description": "一条\"证据\"如果只是屏幕上的一句话，它就退化成了一条引用：读者无法判断它是原文、是概括，还是模型顺手写下的。把证据定义成原文的一段切片，并同时记下它在这份正文里的起始偏移，复核就变成一个可以机械执行的检查——取文档正文，从偏移处截取同样长度的字符串，与证据逐字比对，相等即成立。这条检查不需要模型、不需要网络，也不依赖当"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/zh-fenci",
+              "title": "中文检索为什么要按字符切分，而不是按词",
+              "description": "按词切分看起来是天经地义的做法：把句子切成词，用词建索引，和英文一模一样。问题在于中文没有空格，切词本身就是一个需要判断的步骤，而任何切词器都会在某些句子上给出与另一个切词器不同的答案。索引按一种切法建立、查询按另一种切法切分，就会出现\"库里明明有这句话却搜不到\"的情况，而且这种失败是静默的：召回率下降，报错为零。"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=%E8%AF%81%E6%8D%AE%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81%E9%94%9A%E5%AE%9A%E5%9C%A8%E5%8E%9F%E6%96%87%E5%81%8F%E7%A7%BB%E4%B8%8A+%E6%9C%80%E6%96%B0%E8%BF%9B%E5%B1%95&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/zh-zhengju",
+              "title": "证据为什么要逐字落在原文的偏移上",
+              "description": "一条\"证据\"如果只是屏幕上的一句话，它就退化成了一条引用：读者无法判断它是原文、是概括，还是模型顺手写下的。把证据定义成原文的一段切片，并同时记下它在这份正文里的起始偏移，复核就变成一个可以机械执行的检查——取文档正文，从偏移处截取同样长度的字符串，与证据逐字比对，相等即成立。这条检查不需要模型、不需要网络，也不依赖当"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/zh-fenci",
+              "title": "中文检索为什么要按字符切分，而不是按词",
+              "description": "按词切分看起来是天经地义的做法：把句子切成词，用词建索引，和英文一模一样。问题在于中文没有空格，切词本身就是一个需要判断的步骤，而任何切词器都会在某些句子上给出与另一个切词器不同的答案。索引按一种切法建立、查询按另一种切法切分，就会出现\"库里明明有这句话却搜不到\"的情况，而且这种失败是静默的：召回率下降，报错为零。"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=%E8%AF%81%E6%8D%AE%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81%E9%94%9A%E5%AE%9A%E5%9C%A8%E5%8E%9F%E6%96%87%E5%81%8F%E7%A7%BB%E4%B8%8A+%E5%AF%B9%E6%AF%94&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/zh-zhengju",
+              "title": "证据为什么要逐字落在原文的偏移上",
+              "description": "一条\"证据\"如果只是屏幕上的一句话，它就退化成了一条引用：读者无法判断它是原文、是概括，还是模型顺手写下的。把证据定义成原文的一段切片，并同时记下它在这份正文里的起始偏移，复核就变成一个可以机械执行的检查——取文档正文，从偏移处截取同样长度的字符串，与证据逐字比对，相等即成立。这条检查不需要模型、不需要网络，也不依赖当"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/zh-fenci",
+              "title": "中文检索为什么要按字符切分，而不是按词",
+              "description": "按词切分看起来是天经地义的做法：把句子切成词，用词建索引，和英文一模一样。问题在于中文没有空格，切词本身就是一个需要判断的步骤，而任何切词器都会在某些句子上给出与另一个切词器不同的答案。索引按一种切法建立、查询按另一种切法切分，就会出现\"库里明明有这句话却搜不到\"的情况，而且这种失败是静默的：召回率下降，报错为零。"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=%E8%AF%81%E6%8D%AE%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81%E9%94%9A%E5%AE%9A%E5%9C%A8%E5%8E%9F%E6%96%87%E5%81%8F%E7%A7%BB%E4%B8%8A+%E4%BC%98%E7%BC%BA%E7%82%B9&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/zh-zhengju",
+              "title": "证据为什么要逐字落在原文的偏移上",
+              "description": "一条\"证据\"如果只是屏幕上的一句话，它就退化成了一条引用：读者无法判断它是原文、是概括，还是模型顺手写下的。把证据定义成原文的一段切片，并同时记下它在这份正文里的起始偏移，复核就变成一个可以机械执行的检查——取文档正文，从偏移处截取同样长度的字符串，与证据逐字比对，相等即成立。这条检查不需要模型、不需要网络，也不依赖当"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/zh-fenci",
+              "title": "中文检索为什么要按字符切分，而不是按词",
+              "description": "按词切分看起来是天经地义的做法：把句子切成词，用词建索引，和英文一模一样。问题在于中文没有空格，切词本身就是一个需要判断的步骤，而任何切词器都会在某些句子上给出与另一个切词器不同的答案。索引按一种切法建立、查询按另一种切法切分，就会出现\"库里明明有这句话却搜不到\"的情况，而且这种失败是静默的：召回率下降，报错为零。"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=%E8%AF%81%E6%8D%AE%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81%E9%94%9A%E5%AE%9A%E5%9C%A8%E5%8E%9F%E6%96%87%E5%81%8F%E7%A7%BB%E4%B8%8A+%E6%95%B0%E6%8D%AE&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/zh-zhengju",
+              "title": "证据为什么要逐字落在原文的偏移上",
+              "description": "一条\"证据\"如果只是屏幕上的一句话，它就退化成了一条引用：读者无法判断它是原文、是概括，还是模型顺手写下的。把证据定义成原文的一段切片，并同时记下它在这份正文里的起始偏移，复核就变成一个可以机械执行的检查——取文档正文，从偏移处截取同样长度的字符串，与证据逐字比对，相等即成立。这条检查不需要模型、不需要网络，也不依赖当"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/zh-fenci",
+              "title": "中文检索为什么要按字符切分，而不是按词",
+              "description": "按词切分看起来是天经地义的做法：把句子切成词，用词建索引，和英文一模一样。问题在于中文没有空格，切词本身就是一个需要判断的步骤，而任何切词器都会在某些句子上给出与另一个切词器不同的答案。索引按一种切法建立、查询按另一种切法切分，就会出现\"库里明明有这句话却搜不到\"的情况，而且这种失败是静默的：召回率下降，报错为零。"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=%E8%AF%81%E6%8D%AE%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81%E9%94%9A%E5%AE%9A%E5%9C%A8%E5%8E%9F%E6%96%87%E5%81%8F%E7%A7%BB%E4%B8%8A+%E6%A1%88%E4%BE%8B&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/zh-zhengju",
+              "title": "证据为什么要逐字落在原文的偏移上",
+              "description": "一条\"证据\"如果只是屏幕上的一句话，它就退化成了一条引用：读者无法判断它是原文、是概括，还是模型顺手写下的。把证据定义成原文的一段切片，并同时记下它在这份正文里的起始偏移，复核就变成一个可以机械执行的检查——取文档正文，从偏移处截取同样长度的字符串，与证据逐字比对，相等即成立。这条检查不需要模型、不需要网络，也不依赖当"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/zh-fenci",
+              "title": "中文检索为什么要按字符切分，而不是按词",
+              "description": "按词切分看起来是天经地义的做法：把句子切成词，用词建索引，和英文一模一样。问题在于中文没有空格，切词本身就是一个需要判断的步骤，而任何切词器都会在某些句子上给出与另一个切词器不同的答案。索引按一种切法建立、查询按另一种切法切分，就会出现\"库里明明有这句话却搜不到\"的情况，而且这种失败是静默的：召回率下降，报错为零。"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

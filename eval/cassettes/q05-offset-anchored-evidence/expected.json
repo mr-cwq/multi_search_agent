@@ -1,0 +1,50 @@
+{
+  "documents": [
+    "http://corpus.eval/p/readability",
+    "http://corpus.eval/p/robots-spec",
+    "http://corpus.eval/p/zh-zhengju",
+    "http://corpus.eval/p/zh-fenci"
+  ],
+  "evidence": [
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 0,
+      "quoteHash": "cd093086c71e8bc77b14ea582546d61fa07d78a8ba197cf91eb6a909a019d872"
+    },
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 470,
+      "quoteHash": "962dd35c8d60177fb7a16c6c6be5c576c637cf2111f405acf9683d8721d72dbe"
+    },
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 920,
+      "quoteHash": "06e6cabf27eb550e1469a4ca848fa963e3dcfaa23fd3cd368bb6fb97559cc03f"
+    },
+    {
+      "url": "http://corpus.eval/p/robots-spec",
+      "offset": 0,
+      "quoteHash": "134b8b5dfdd312e7245d447fe3fbd37c0d5fa0a7d20feb9fafbd26ac5bfa643c"
+    },
+    {
+      "url": "http://corpus.eval/p/robots-spec",
+      "offset": 498,
+      "quoteHash": "5e7b9b6a12a61a624640cb1947612ee355b6daf8f98e62a2d8a5abde35f877c6"
+    },
+    {
+      "url": "http://corpus.eval/p/robots-spec",
+      "offset": 962,
+      "quoteHash": "65a43fbde6b33b1408c89c7e2b7ef8b766cdf6a2cc035ba284d8b096cb46d783"
+    },
+    {
+      "url": "http://corpus.eval/p/zh-zhengju",
+      "offset": 0,
+      "quoteHash": "bcf8a38b38aea4dbd03317f3ac66a177ac4d7e14ef81ee15ba3967da7ce68a99"
+    },
+    {
+      "url": "http://corpus.eval/p/zh-fenci",
+      "offset": 0,
+      "quoteHash": "adebedba5d0b6995ce189088594cb83e7ff14da3b12e8c56071dbb05e405cae1"
+    }
+  ]
+}

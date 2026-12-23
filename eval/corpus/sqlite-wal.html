@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>What write-ahead logging actually changes for a reader</title>
+  </head>
+  <body>
+    <header>
+      <a href="/">Storage Notes</a>
+      <nav><a href="/topics/fts">Full text</a> <a href="/topics/wal">Write ahead</a></nav>
+    </header>
+    <main>
+      <article>
+        <h1>What write-ahead logging actually changes for a reader</h1>
+        <p class="byline">Storage Notes, 12 February 2026</p>
+        <p>
+          In journal mode a writer takes an exclusive lock for the length of a transaction: readers
+          wait, and a long write is a long outage for everyone else. Write-ahead logging moves the
+          new pages into a side file first and commits by appending a frame with a checksum, so a
+          reader keeps the snapshot it started with and a writer appends behind it. Readers and the
+          writer stop blocking each other, but two writers still cannot run at once, and that is the
+          single most misunderstood consequence of turning the mode on.
+        </p>
+        <p>
+          The log cannot grow forever, so a checkpoint copies frames back into the main database and
+          then resets the log. A passive checkpoint waits for readers to finish and moves whatever it
+          can; a full one blocks until the whole log is written back. Under a steady write load with
+          a long-lived reader, the log will grow and the checkpoint will keep failing to truncate it,
+          which is not corruption but is a disk bill, and the fix is to find the reader holding the
+          old snapshot rather than to restart the process.
+        </p>
+        <p>
+          Two settings matter for a server-style deployment: whether a commit waits for the log to
+          reach the disk, and how large the log is allowed to get before a writer triggers a
+          checkpoint itself. The first trades durability for latency in a way that is easy to measure
+          and hard to argue about later; the second decides whether a burst of writes lands as one
+          checkpoint or as a hundred small ones, which shows up as tail latency long before it shows
+          up in throughput.
+        </p>
+      </article>
+    </main>
+    <footer><p>Storage Notes is written by one person and corrected by many.</p></footer>
+  </body>
+</html>

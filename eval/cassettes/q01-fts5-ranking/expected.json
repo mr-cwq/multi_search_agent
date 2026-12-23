@@ -1,0 +1,70 @@
+{
+  "documents": [
+    "http://corpus.eval/p/sqlite-fts5",
+    "http://corpus.eval/p/sqlite-wal",
+    "http://corpus.eval/p/readability",
+    "http://corpus.eval/p/robots-spec"
+  ],
+  "evidence": [
+    {
+      "url": "http://corpus.eval/p/sqlite-fts5",
+      "offset": 0,
+      "quoteHash": "4630e742e7a095f1939930775a72c2c76551d2ac99090a84bd538cb8edaff33f"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-fts5",
+      "offset": 586,
+      "quoteHash": "881d2a2f10fa32651bdf07b912e0b2c70676aa10e2fb5c51fd1f9a0cce448952"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-fts5",
+      "offset": 1104,
+      "quoteHash": "8d6760d5bb85d7e562b6e5844bbc924150c5a57359943c22fb133e7311e73612"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-wal",
+      "offset": 0,
+      "quoteHash": "19c00020ebc78e5518510c90e2f357d09b4c90539069bd9010c936a12a5c54dd"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-wal",
+      "offset": 511,
+      "quoteHash": "c7d4b63f9b62e50e572c0a37b09d1f8d4943c6eb70d406a61035b0653392bd23"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-wal",
+      "offset": 1017,
+      "quoteHash": "7422f4d307a25f3493bc1ee026e94afd62f4e847f75b37d0b242d9344dd233c7"
+    },
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 0,
+      "quoteHash": "cd093086c71e8bc77b14ea582546d61fa07d78a8ba197cf91eb6a909a019d872"
+    },
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 470,
+      "quoteHash": "962dd35c8d60177fb7a16c6c6be5c576c637cf2111f405acf9683d8721d72dbe"
+    },
+    {
+      "url": "http://corpus.eval/p/readability",
+      "offset": 920,
+      "quoteHash": "06e6cabf27eb550e1469a4ca848fa963e3dcfaa23fd3cd368bb6fb97559cc03f"
+    },
+    {
+      "url": "http://corpus.eval/p/robots-spec",
+      "offset": 0,
+      "quoteHash": "134b8b5dfdd312e7245d447fe3fbd37c0d5fa0a7d20feb9fafbd26ac5bfa643c"
+    },
+    {
+      "url": "http://corpus.eval/p/robots-spec",
+      "offset": 498,
+      "quoteHash": "5e7b9b6a12a61a624640cb1947612ee355b6daf8f98e62a2d8a5abde35f877c6"
+    },
+    {
+      "url": "http://corpus.eval/p/robots-spec",
+      "offset": 962,
+      "quoteHash": "65a43fbde6b33b1408c89c7e2b7ef8b766cdf6a2cc035ba284d8b096cb46d783"
+    }
+  ]
+}

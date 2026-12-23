@@ -72,6 +72,14 @@ export interface Retrieval {
   readonly evidence: readonly Evidence[];
   /** Every URL that did not become evidence, in the order it was dropped. */
   readonly skips: readonly RetrievalSkip[];
+  /**
+   * Pages dialled, and pages that answered with something readable.
+   *
+   * A near-duplicate counts as a success here: the fetch worked, the run decided
+   * not to keep the copy. The ratio is what tells a thin run from a broken one,
+   * so it is reported rather than left for a caller to infer from `skips`.
+   */
+  readonly fetches: { readonly attempted: number; readonly succeeded: number };
 }
 
 export interface RetrieveDeps {
@@ -231,6 +239,8 @@ export async function retrieve(
     detail: skip.detail,
   }));
   const kept: Kept[] = [];
+  let attempted = 0;
+  let succeeded = 0;
   let nearDuplicatePassages = 0;
 
   for (const candidate of selected.value.chosen) {
@@ -252,6 +262,7 @@ export async function retrieve(
       continue;
     }
 
+    attempted += 1;
     const fetched = await deps.fetcher.fetch(target.value, signal);
 
     if (!fetched.ok) {
@@ -270,6 +281,7 @@ export async function retrieve(
       continue;
     }
 
+    succeeded += 1;
     metrics.fetchBytes(fetched.value.bytes);
 
     const fetchedAt = deps.clock.now();
@@ -339,5 +351,6 @@ export async function retrieve(
     documents: stored.value.documents,
     evidence: stored.value.evidence,
     skips,
+    fetches: { attempted, succeeded },
   });
 }

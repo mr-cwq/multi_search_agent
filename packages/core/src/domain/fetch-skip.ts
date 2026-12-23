@@ -38,6 +38,10 @@ export const FETCH_REASONS = [
   // The page was read and is the same article as one already kept under another
   // URL. S1-11.
   "near_duplicate",
+  // The recording has no page for this URL, so the replay had nothing to read.
+  // Only a cassette can produce this: a live run either gets bytes or an error
+  // from the origin. S1-12.
+  "cassette_miss",
 ] as const;
 
 export type FetchReason = (typeof FETCH_REASONS)[number];

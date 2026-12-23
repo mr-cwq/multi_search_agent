@@ -1,0 +1,278 @@
+{
+  "question": "how does sqlite fts5 rank a match",
+  "recordedAt": 1797724800000,
+  "exchanges": [
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=sqlite+fts5+rank+a+match&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/sqlite-fts5",
+              "title": "How FTS5 ranks a match, and why the default order surprises people",
+              "description": "FTS5 is a virtual table, and every query against it is answered from an inverted index whose keys are tokens and whose values are posting lists of row ids and p",
+              "page_age": "2026-12-08T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-wal",
+              "title": "What write-ahead logging actually changes for a reader",
+              "description": "In journal mode a writer takes an exclusive lock for the length of a transaction: readers wait, and a long write is a long outage for everyone else. Write-ahead",
+              "page_age": "2026-11-10T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=sqlite+fts5+rank+a+match+explained&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/sqlite-fts5",
+              "title": "How FTS5 ranks a match, and why the default order surprises people",
+              "description": "FTS5 is a virtual table, and every query against it is answered from an inverted index whose keys are tokens and whose values are posting lists of row ids and p",
+              "page_age": "2026-12-08T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-wal",
+              "title": "What write-ahead logging actually changes for a reader",
+              "description": "In journal mode a writer takes an exclusive lock for the length of a transaction: readers wait, and a long write is a long outage for everyone else. Write-ahead",
+              "page_age": "2026-11-10T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=sqlite+fts5+rank+a+match+how+it+works&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/sqlite-fts5",
+              "title": "How FTS5 ranks a match, and why the default order surprises people",
+              "description": "FTS5 is a virtual table, and every query against it is answered from an inverted index whose keys are tokens and whose values are posting lists of row ids and p",
+              "page_age": "2026-12-08T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-wal",
+              "title": "What write-ahead logging actually changes for a reader",
+              "description": "In journal mode a writer takes an exclusive lock for the length of a transaction: readers wait, and a long write is a long outage for everyone else. Write-ahead",
+              "page_age": "2026-11-10T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=sqlite+fts5+rank+a+match+latest&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/sqlite-fts5",
+              "title": "How FTS5 ranks a match, and why the default order surprises people",
+              "description": "FTS5 is a virtual table, and every query against it is answered from an inverted index whose keys are tokens and whose values are posting lists of row ids and p",
+              "page_age": "2026-12-08T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-wal",
+              "title": "What write-ahead logging actually changes for a reader",
+              "description": "In journal mode a writer takes an exclusive lock for the length of a transaction: readers wait, and a long write is a long outage for everyone else. Write-ahead",
+              "page_age": "2026-11-10T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=sqlite+fts5+rank+a+match+comparison&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/sqlite-fts5",
+              "title": "How FTS5 ranks a match, and why the default order surprises people",
+              "description": "FTS5 is a virtual table, and every query against it is answered from an inverted index whose keys are tokens and whose values are posting lists of row ids and p",
+              "page_age": "2026-12-08T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-wal",
+              "title": "What write-ahead logging actually changes for a reader",
+              "description": "In journal mode a writer takes an exclusive lock for the length of a transaction: readers wait, and a long write is a long outage for everyone else. Write-ahead",
+              "page_age": "2026-11-10T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=sqlite+fts5+rank+a+match+pros+and+cons&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/sqlite-fts5",
+              "title": "How FTS5 ranks a match, and why the default order surprises people",
+              "description": "FTS5 is a virtual table, and every query against it is answered from an inverted index whose keys are tokens and whose values are posting lists of row ids and p",
+              "page_age": "2026-12-08T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-wal",
+              "title": "What write-ahead logging actually changes for a reader",
+              "description": "In journal mode a writer takes an exclusive lock for the length of a transaction: readers wait, and a long write is a long outage for everyone else. Write-ahead",
+              "page_age": "2026-11-10T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=sqlite+fts5+rank+a+match+data&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/sqlite-fts5",
+              "title": "How FTS5 ranks a match, and why the default order surprises people",
+              "description": "FTS5 is a virtual table, and every query against it is answered from an inverted index whose keys are tokens and whose values are posting lists of row ids and p",
+              "page_age": "2026-12-08T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-wal",
+              "title": "What write-ahead logging actually changes for a reader",
+              "description": "In journal mode a writer takes an exclusive lock for the length of a transaction: readers wait, and a long write is a long outage for everyone else. Write-ahead",
+              "page_age": "2026-11-10T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=sqlite+fts5+rank+a+match+case+study&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/sqlite-fts5",
+              "title": "How FTS5 ranks a match, and why the default order surprises people",
+              "description": "FTS5 is a virtual table, and every query against it is answered from an inverted index whose keys are tokens and whose values are posting lists of row ids and p",
+              "page_age": "2026-12-08T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-wal",
+              "title": "What write-ahead logging actually changes for a reader",
+              "description": "In journal mode a writer takes an exclusive lock for the length of a transaction: readers wait, and a long write is a long outage for everyone else. Write-ahead",
+              "page_age": "2026-11-10T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

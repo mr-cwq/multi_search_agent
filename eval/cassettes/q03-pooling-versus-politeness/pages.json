@@ -1,0 +1,36 @@
+{
+  "pages": [
+    {
+      "url": "http://corpus.eval/p/undici-pool",
+      "status": 200,
+      "mediaType": "text/html",
+      "charset": "utf-8",
+      "bytes": 2307,
+      "file": "a4678eea7e789c0bf0768e3c0fa569ea188ce928779609d6434f6c6313a184e8.html.gz"
+    },
+    {
+      "url": "http://corpus.eval/p/robots-spec",
+      "status": 200,
+      "mediaType": "text/html",
+      "charset": "utf-8",
+      "bytes": 2386,
+      "file": "dea13be07beed1c4634c51474bd19495f3fa1eba71c3155e0cae3ebf9994cdf5.html.gz"
+    },
+    {
+      "url": "http://corpus.eval/p/sqlite-wal",
+      "status": 200,
+      "mediaType": "text/html",
+      "charset": "utf-8",
+      "bytes": 2348,
+      "file": "1cb0ac063ac1f36632b65cf9a8a1fb2854cac050cab0a0ccf3519ac9b0d35506.html.gz"
+    },
+    {
+      "url": "http://corpus.eval/p/readability",
+      "status": 200,
+      "mediaType": "text/html",
+      "charset": "utf-8",
+      "bytes": 2298,
+      "file": "0cce728c5346fb4c9c9686ae4176835b611caeb29f5bf21f0e2fa87c0e8189b1.html.gz"
+    }
+  ]
+}
