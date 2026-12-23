@@ -13,13 +13,17 @@ env:
   NODE_VERSION: "22.23.0"
 
 # One job, both operating systems, one command. CI does not re-list the steps
-# `gate:s0` already declares — if it did, the two could disagree and the one
+# `gate:s1` already declares — if it did, the two could disagree and the one
 # people trust locally would be the wrong one. Adding a check means editing
 # scripts/gate-steps.json, and test/guards/gate.test.ts holds these two files to
 # each other.
+#
+# `gate:s1` and not `gate:s1:live`: the live gate needs a provider key and the
+# open web, so it belongs in nightly.yml where a secret exists and a red run is a
+# signal rather than a blocked pull request.
 jobs:
   gate:
-    name: gate:s0 (${{ matrix.os }})
+    name: gate:s1 (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -34,4 +38,4 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm gate:s0
+      - run: pnpm gate:s1

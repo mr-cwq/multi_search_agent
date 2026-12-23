@@ -1,12 +1,14 @@
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 
 import { describe, it } from "vitest";
 
-import { openCassetteStore, retrieve } from "@msa/core";
+import { openCassetteStore, pageFileName, retrieve } from "@msa/core";
 
 import { corpusDir, repoRoot } from "./support/paths.js";
+import { overlapOf, overlapReport } from "./support/overlap.js";
 import { cassetteDirOf, evaluate, replayRig } from "./support/replay.js";
 import { loadRegression, parseRegression } from "./support/regression.js";
 import { listCorpusSlugs, readCorpus, startCorpusSite } from "./support/world.js";
@@ -14,7 +16,7 @@ import { listCorpusSlugs, readCorpus, startCorpusSite } from "./support/world.js
 /**
  * The regression set, replayed.
  *
- * Four things are asserted here, and they are four different questions:
+ * Five things are asserted here, and they are five different questions:
  *
  * 1. every question still produces evidence inside its budget — the set's point,
  *    with the drift check inside `evaluate` so the budget cannot be met by
@@ -23,7 +25,13 @@ import { listCorpusSlugs, readCorpus, startCorpusSite } from "./support/world.js
  *    runnable on a machine with no credentials and no network;
  * 3. deleting one page from one cassette turns that question red on the fetch
  *    rate — the proof that the rate is load-bearing rather than decorative;
- * 4. the set's own rule about a lowered floor is enforced, not just documented.
+ * 4. deleting one sentence a recording quoted turns that question red on drift —
+ *    the same proof for the evidence identity, which the floors cannot see;
+ * 5. the set's own rule about a lowered floor is enforced, not just documented.
+ *
+ * The run-to-run overlap is *not* one of them: two replays agree by construction,
+ * so the ratio would measure the cassette. That case asserts the determinism and
+ * then says so out loud.
  */
 
 const ROOT = repoRoot();
@@ -185,6 +193,141 @@ describe("the regression set", () => {
       } finally {
         rmSync(scratch, { recursive: true, force: true });
       }
+    },
+    120_000,
+  );
+
+  it(
+    "turns a question red when a sentence its recording quoted is deleted",
+    async () => {
+      const set = loadRegression(ROOT);
+      const spec = set.questions[0];
+
+      if (spec === undefined) {
+        throw new Error("the regression set is empty");
+      }
+
+      const loaded = openCassetteStore(cassetteDirOf(ROOT, spec.id)).load();
+
+      if (!loaded.ok) {
+        throw new Error(loaded.error.message);
+      }
+
+      // Replay once to learn what this recording actually quoted, then delete one
+      // of those sentences from the page it came from. Deriving the deletion from
+      // the replay keeps the case true when the corpus text changes; hard-coding a
+      // sentence would make it a test of the corpus.
+      const run = await retrieve(spec.question, replayRig(loaded.value).deps);
+
+      if (!run.ok) {
+        throw new Error(`${run.error.code}: ${run.error.message}`);
+      }
+
+      const quoted = run.value.evidence.find((evidence) => evidence.quote.length >= 60);
+
+      if (quoted === undefined) {
+        throw new Error("no passage long enough to cut a sentence out of");
+      }
+
+      const page = loaded.value.pages.find((candidate) => candidate.url === quoted.url);
+
+      if (page === undefined) {
+        throw new Error(`the quoted page is not in the cassette: ${quoted.url}`);
+      }
+
+      // A window that survives extraction verbatim, so the deletion really removes
+      // words rather than markup the extractor had already dropped.
+      let sentence = "";
+
+      for (let at = 0; at + 40 <= quoted.quote.length; at += 1) {
+        const window = quoted.quote.slice(at, at + 40);
+
+        if (page.html.includes(window)) {
+          sentence = window;
+          break;
+        }
+      }
+
+      if (sentence === "") {
+        throw new Error("no 40-character window of the quote appears verbatim in the page");
+      }
+
+      const scratch = mkdtempSync(join(tmpdir(), "msa-eval-"));
+      const doctored = join(scratch, spec.id);
+
+      try {
+        cpSync(cassetteDirOf(ROOT, spec.id), doctored, { recursive: true });
+        writeFileSync(
+          join(doctored, "pages", pageFileName(page.url)),
+          gzipSync(Buffer.from(page.html.replace(sentence, ""), "utf8")),
+        );
+
+        const after = await evaluate(spec, doctored);
+
+        if (after.ok) {
+          throw new Error(`deleting "${sentence}" left the question green`);
+        }
+
+        const drift = after.failures.find((failure) => failure.startsWith("drift:"));
+
+        if (drift === undefined) {
+          throw new Error(`the question went red for another reason: ${after.failures.join("; ")}`);
+        }
+
+        // The recording lost at least the passage that quoted this sentence.
+        if (!/recorded passages gone/u.test(drift)) {
+          throw new Error(`the drift does not report a lost passage: ${drift}`);
+        }
+
+        process.stdout.write(`deleting a quoted sentence turned ${spec.id} red: ${drift}\n`);
+      } finally {
+        rmSync(scratch, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
+
+  it(
+    "says the run-to-run overlap is undecidable in replay instead of passing it silently",
+    async () => {
+      const set = loadRegression(ROOT);
+      const spec = set.questions[0];
+
+      if (spec === undefined) {
+        throw new Error("the regression set is empty");
+      }
+
+      const loaded = openCassetteStore(cassetteDirOf(ROOT, spec.id)).load();
+
+      if (!loaded.ok) {
+        throw new Error(loaded.error.message);
+      }
+
+      const first = await retrieve(spec.question, replayRig(loaded.value).deps);
+      const second = await retrieve(spec.question, replayRig(loaded.value).deps);
+
+      if (!first.ok || !second.ok) {
+        throw new Error("a replay of a committed cassette failed");
+      }
+
+      // The number a replay does produce has to be 1.0: that is the frozen clock
+      // and the stored bytes doing their job. It is also why the floor below is
+      // not decidable here — 1.0 is a property of the fixture.
+      const measured = overlapOf(first.value, second.value);
+
+      if (measured.ratio !== 1) {
+        throw new Error(
+          `two replays of one cassette disagreed: ${String(measured.shared)} of ${String(measured.either)}`,
+        );
+      }
+
+      const line = overlapReport(measured, "replay");
+
+      if (!line.includes("skipped (replay)")) {
+        throw new Error(`the report does not say it skipped: ${line}`);
+      }
+
+      process.stdout.write(`${line}\n`);
     },
     120_000,
   );

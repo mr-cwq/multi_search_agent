@@ -16,6 +16,14 @@ _Avoid_: Log entry, Audit row, Message
 版本内的一个工程阶段，以一组可验收的质量属性为界，出口处有闸门。
 _Avoid_: Phase, Milestone, Sprint
 
+**Gate**:
+一个 Stage 的出口，是一条命令，也是该 Stage 验收标准的唯一定义。闸门由 `scripts/gate-steps.json` 声明（`extends` 继承上一道、`insertBefore` 定插入位置、`requires` 声明必需的环境变量），`scripts/gate.mjs <gate>` 展开成按序步骤逐条执行。缺少 `requires` 里的变量时闸门在第一步之前以退出码 2 结束并指名缺什么——不跳过、不报绿。`gate:s1` 是无密钥的（eval 全靠 Cassette 回放），`gate:s1:live` 需要 key 且走真网络。
+_Avoid_: Pipeline, Check, Script, Test suite
+
+**Live**:
+相对 Replay 的运行形态：真实 DNS、robots.txt、限速与 socket，真实的检索源与页面。Live 只能断言阈值与两次运行的重合率，不能断言与录制一致——网页会变，那不是回归。
+_Avoid_: Real, Prod, Online
+
 **Step**:
 Run 流水线中的一个执行节点，有明确输入、输出与失败语义。
 _Avoid_: Stage, Node, Phase

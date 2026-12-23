@@ -1,35 +1,64 @@
 {
-  "gate": "gate:s0",
-  "steps": [
+  "gates": [
     {
-      "name": "lint",
-      "run": "pnpm lint",
-      "why": "style, plus the per-layer import rules ADR-0003 encodes"
+      "gate": "gate:s0",
+      "steps": [
+        {
+          "name": "lint",
+          "run": "pnpm lint",
+          "why": "style, plus the per-layer import rules ADR-0003 encodes"
+        },
+        {
+          "name": "typecheck",
+          "run": "pnpm typecheck",
+          "why": "types from source, without needing a prior build"
+        },
+        {
+          "name": "build",
+          "run": "pnpm build",
+          "why": "the project-reference graph catches upward imports the typecheck cannot"
+        },
+        {
+          "name": "test",
+          "run": "pnpm test:coverage",
+          "why": "behaviour tests, and the coverage thresholds that fail when a rule stops being exercised"
+        },
+        {
+          "name": "negative",
+          "run": "pnpm negative",
+          "why": "the guards that prove each rule can actually fail"
+        },
+        {
+          "name": "audit",
+          "run": "pnpm audit",
+          "why": "known vulnerabilities in production dependencies"
+        }
+      ]
     },
     {
-      "name": "typecheck",
-      "run": "pnpm typecheck",
-      "why": "types from source, without needing a prior build"
+      "gate": "gate:s1",
+      "extends": "gate:s0",
+      "steps": [
+        {
+          "name": "eval",
+          "run": "pnpm test:eval",
+          "insertBefore": "audit",
+          "why": "the regression set replayed, and the p95 of a fetch on a local site; needs no key and no network"
+        }
+      ]
     },
     {
-      "name": "build",
-      "run": "pnpm build",
-      "why": "the project-reference graph catches upward imports the typecheck cannot"
-    },
-    {
-      "name": "test",
-      "run": "pnpm test:coverage",
-      "why": "behaviour tests, and the coverage thresholds that fail when a rule stops being exercised"
-    },
-    {
-      "name": "negative",
-      "run": "pnpm negative",
-      "why": "the guards that prove each rule can actually fail"
-    },
-    {
-      "name": "audit",
-      "run": "pnpm audit",
-      "why": "known vulnerabilities in production dependencies"
+      "gate": "gate:s1:live",
+      "extends": "gate:s1",
+      "requires": ["MSA_API_KEY"],
+      "steps": [
+        {
+          "name": "live",
+          "run": "pnpm test:live",
+          "insertBefore": "audit",
+          "why": "the same floors against the live web, plus the run-to-run overlap a replay cannot decide"
+        }
+      ]
     }
   ]
 }

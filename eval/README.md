@@ -1,22 +1,37 @@
 # The eval area
 
-Ten questions, each with a recorded run, replayed through the production pipeline.
+Ten questions, each with a recorded run, replayed through the production pipeline —
+plus the live suite that asserts the same floors against the real web.
 
 ```
 eval/
   regression.json        the set: id, question, kind, floors, sources
   corpus/*.html          the pages the recordings were made from
   cassettes/<id>/        one recording per question (see below)
-  support/               the world, the reader, the replay rig, the recorder
+  support/               the world, the reader, the replay rig, the recorder,
+                         the floors, the overlap, the latency sampler
   eval.test.ts           the set, replayed and judged
+  overlap.test.ts        the run-to-run ratio, and why replay cannot decide it
+  latency.test.ts        one page, twenty samples, p95
+  live.test.ts           the same floors against the open web (needs a key)
   record.test.ts         record → replay reproducibility
   seed.test.ts           writes cassettes/ (only with MSA_SEED=1)
 ```
 
 ```
-pnpm test:eval     # replay all ten questions and judge them
-pnpm eval:seed     # re-record all ten into eval/cassettes/
+pnpm test:eval         # replay all ten questions and judge them; no key, no network
+pnpm test:live         # the same floors against the open web; needs MSA_API_KEY
+pnpm eval:seed         # re-record all ten into eval/cassettes/
 ```
+
+`pnpm test:eval` is a step of `gate:s1`; `pnpm test:live` is a step of
+`gate:s1:live` and of nothing else. `vitest.live.config.ts` owns the live suite and
+`vitest.eval.config.ts` excludes it, so the keyless gate can never accidentally run
+the one suite that spends a provider quota.
+
+The live suite judges three questions by default, because each one costs several
+provider calls and a nightly that trips the rate limit gets muted.
+`MSA_LIVE_QUESTIONS=all` widens it to the whole set.
 
 ## What a cassette is
 
@@ -75,6 +90,40 @@ compared as `url | offset | sha256(quote)`.
 That last rule is why a pipeline change means re-recording: the set measures
 agreement with a recording, not just volume. When behaviour is *meant* to change,
 run `pnpm eval:seed`, read the diff in `expected.json`, and commit both.
+
+## The two numbers a replay cannot decide
+
+**Run-to-run overlap.** Two live runs of one question will find mostly the same
+passages; how many is a property of the web. In replay the same ratio is 1.0 by
+construction — a cassette is deterministic — so asserting it would measure the
+fixture and call it the pipeline. `overlapReport` therefore prints
+`run-to-run overlap: skipped (replay)` under `gate:s1` and the ratio under
+`gate:s1:live`, where the 70% floor is asserted. The silence is the point: a pass
+that was never evaluated must not look like a pass that was.
+
+**Latency.** `latency.test.ts` fetches one page from a local fixture site twenty
+times, in series, and takes the p95 by nearest rank (so 20 samples make the 19th
+smallest). A local site rather than a real one because the number a gate needs is
+what the *pipeline* adds; the internet's own latency would arrive as a
+thousands-of-milliseconds noise floor wide enough to hide any regression. Serial
+because the politeness gate would serialise anyway. The floor is 4 s per page and
+the raw samples are printed on every run, passing or failing.
+
+## Live
+
+`gate:s1:live` runs the same four floors — evidence, three documents, fetch rate,
+average page size — against pages nobody recorded, and asserts that two runs *now*
+still share at least 70% of their passages. It needs `MSA_API_KEY`, and it refuses
+to start without one rather than skipping: a live gate that reports green having
+asserted nothing is worse than no gate.
+
+It deliberately does *not* compare against `expected.json`. A recording is one
+afternoon's answer; a live page edited since then is not a regression, and a suite
+that went red whenever the web moved would be switched off within a week. That is
+what the replay is for.
+
+It lives in `.github/workflows/nightly.yml`, not in `ci.yml`: a fork has no secret,
+and somebody else's front page should not be able to block a pull request.
 
 ## The corpus
 

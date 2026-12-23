@@ -5,21 +5,11 @@ import {
   APP_NAME,
   APP_VERSION,
   appError,
-  braveJsonFetch,
   createBraveSearchPort,
   createCassetteCollector,
-  createDeterministicRewriter,
+  createLiveRetrieval,
   createLogger,
-  createMemoryEvidenceStore,
-  createPoliteFetcher,
-  createReadabilityExtractor,
-  createRobotsParser,
-  createRobotsPolicy,
   createRun,
-  createSystemClock,
-  createSystemResolver,
-  createUndiciFetchPort,
-  DEFAULT_USER_AGENT,
   exitCodeFor,
   expectedRunOf,
   inspectRun,
@@ -31,8 +21,6 @@ import {
   openSqliteRunStore,
   readConfigFile,
   recordRetrieval,
-  recordingJsonFetch,
-  resolveTarget,
   searchKeyOf,
   sha256Hex,
 } from "@msa/core";
@@ -387,33 +375,10 @@ async function evalRecordCommand(values: Values): Promise<number> {
   }
 
   const collector = createCassetteCollector();
-  const resolver = createSystemResolver();
-  const clock = createSystemClock();
-  const resolveUrl = (url: string) => resolveTarget(resolver, url);
-  const port = createUndiciFetchPort({ resolve: resolveUrl });
-  const robots = createRobotsPolicy({
-    port,
-    resolve: resolveUrl,
-    parser: createRobotsParser(),
-    clock,
-    userAgent: DEFAULT_USER_AGENT,
-  });
 
   const recorded = await recordRetrieval(
     question,
-    {
-      rewriter: createDeterministicRewriter(),
-      search: createBraveSearchPort({
-        apiKey: key.value,
-        json: recordingJsonFetch(braveJsonFetch, collector),
-      }),
-      resolve: resolveUrl,
-      fetcher: createPoliteFetcher({ port, robots, clock }),
-      extractor: createReadabilityExtractor(),
-      store: createMemoryEvidenceStore(),
-      clock,
-      hash: sha256Hex,
-    },
+    createLiveRetrieval({ apiKey: key.value, collector }),
     collector,
   );
 

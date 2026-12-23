@@ -23,7 +23,9 @@ export default defineConfig({
   test: {
     include: ["eval/**/*.test.ts"],
     // Seeding writes into the repository; it runs through `pnpm eval:seed` only.
-    exclude: ["eval/seed.test.ts", "**/node_modules/**"],
+    // The live suite is excluded because it opens sockets: `pnpm test:live` and
+    // `vitest.live.config.ts` own it, and a replay gate must stay keyless.
+    exclude: ["eval/seed.test.ts", "eval/live.test.ts", "**/node_modules/**"],
     environment: "node",
     // A replay is fast; a recording opens sockets and runs the real extractor.
     testTimeout: 60_000,

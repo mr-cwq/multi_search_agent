@@ -20,6 +20,7 @@ import type {
 } from "@msa/core";
 
 import type { QuestionSpec } from "./regression.js";
+import { judgeFloors } from "./floors.js";
 
 /**
  * Replay, and the verdict on one question.
@@ -100,10 +101,6 @@ export interface Verdict {
   readonly avgPageBytes: number;
 }
 
-function ratio(part: number, whole: number): number {
-  return whole === 0 ? 0 : part / whole;
-}
-
 /**
  * One question, replayed and judged.
  *
@@ -138,45 +135,19 @@ export async function evaluate(
 
   const value = run.value;
   const measured = rig.bytes();
-  const distinct = new Set(value.evidence.map((evidence) => evidence.url));
-  const fetchRate = ratio(value.fetches.succeeded, value.fetches.attempted);
-  const avgPageBytes = ratio(measured.total, measured.pages);
-  const failures: string[] = [];
-
-  if (value.evidence.length < spec.minEvidence) {
-    failures.push(
-      `minEvidence: ${String(value.evidence.length)} < ${String(spec.minEvidence)}${spec.why === undefined ? "" : ` (why: ${spec.why})`}`,
-    );
-  }
-
-  if (distinct.size < 3) {
-    failures.push(`documents: evidence came from ${String(distinct.size)} documents, needs 3`);
-  }
-
-  if (fetchRate < spec.minFetchSuccessRate) {
-    const missed = loaded.value.missing;
-    const detail = missed.length === 0 ? "" : `; missing pages: ${missed.join(", ")}`;
-    failures.push(
-      `minFetchSuccessRate: ${value.fetches.succeeded}/${value.fetches.attempted} = ${fetchRate.toFixed(2)} < ${String(spec.minFetchSuccessRate)}${detail}`,
-    );
-  }
-
-  if (avgPageBytes > spec.maxAvgPageBytes) {
-    failures.push(
-      `maxAvgPageBytes: ${Math.round(avgPageBytes).toString()} > ${String(spec.maxAvgPageBytes)}`,
-    );
-  }
-
-  failures.push(...driftOf(value, expected.value));
+  const missed = loaded.value.missing;
+  const detail = missed.length === 0 ? "" : `; missing pages: ${missed.join(", ")}`;
+  const floors = judgeFloors(spec, value, measured, detail);
+  const failures = [...floors.failures, ...driftOf(value, expected.value)];
 
   return {
     id: spec.id,
     ok: failures.length === 0,
     failures,
-    evidence: value.evidence.length,
-    documents: distinct.size,
-    fetchRate,
-    avgPageBytes,
+    evidence: floors.evidence,
+    documents: floors.documents,
+    fetchRate: floors.fetchRate,
+    avgPageBytes: floors.avgPageBytes,
   };
 }
 

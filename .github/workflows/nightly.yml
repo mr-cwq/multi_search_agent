@@ -1,0 +1,44 @@
+name: Nightly live gate
+
+# `gate:s1:live` is the only gate that needs a key and the open web, so it cannot
+# run on a pull request: a fork has no secret, and a red run caused by somebody
+# else's front page would block every merge. Once a night is enough to notice that
+# the floors stopped holding against real pages.
+#
+# The same rule as CI applies — this workflow calls the gate and does not re-list
+# its steps. test/guards/gate.test.ts holds both workflows to scripts/gate-steps.json.
+
+on:
+  schedule:
+    # 03:17 UTC, a quiet hour, and off the hour so it does not queue behind every
+    # other nightly job in the organisation.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "22.23.0"
+
+jobs:
+  live:
+    name: gate:s1:live (ubuntu-latest)
+    runs-on: ubuntu-latest
+    # Live searches, robots.txt fetches, politeness delays and up to ten questions.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # No `if:` on the key. The gate refuses to run without MSA_API_KEY and says
+      # which variable is missing; making the step conditional would turn a missing
+      # secret into a green run that asserted nothing.
+      - run: pnpm gate:s1:live
+        env:
+          MSA_API_KEY: ${{ secrets.MSA_API_KEY }}

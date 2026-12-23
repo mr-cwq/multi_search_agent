@@ -1,14 +1,26 @@
 #!/usr/bin/env node
 /**
- * `pnpm gate:s0` — the S0 exit gate, and the only definition of it.
+ * `pnpm gate:s0` / `gate:s1` / `gate:s1:live` — the stage exit gates, and the
+ * only definition of them.
  *
- * The steps live in `gate-steps.json` so a guard test can hold this script, the
- * package scripts it calls and the CI workflow to the same list. Running the
- * gate locally and running it in CI is the same code path on purpose: a check
- * that only exists in one of the two places drifts silently.
+ * The steps live in `gate-steps.json`, one named gate per stage boundary, so a
+ * guard test can hold this script, the package scripts it calls and the CI
+ * workflows to the same list. Running a gate locally and running it in CI is the
+ * same code path on purpose: a check that only exists in one of the two places
+ * drifts silently.
  *
- * Order matters and is not the ticket's listing order: `test` and `negative`
- * spawn `apps/cli/dist/index.js`, so `build` has to run before them.
+ * A later gate extends the one before it instead of restating it: `gate:s1` is
+ * `gate:s0` plus the eval step, and `gate:s1:live` is `gate:s1` plus a step that
+ * needs the network. `insertBefore` exists because the order is not the ticket's
+ * listing order — `audit` is about the dependency tree and belongs last, so a
+ * step appended to an inherited list has to be able to name its place.
+ *
+ * `requires` is a preflight, not documentation: a gate that cannot run without a
+ * secret has to fail before the first step and say which variable is missing.
+ * Skipping to green on a missing key is the failure mode this exists to prevent.
+ *
+ * Order matters within `gate:s0`: `test` and `negative` spawn
+ * `apps/cli/dist/index.js`, so `build` has to run before them.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -23,9 +35,64 @@ function write(line) {
   process.stdout.write(`${line}\n`);
 }
 
-function summarise(results) {
+function fail(message, code = 1) {
+  write(`gate: ${message}`);
+  process.exit(code);
+}
+
+/** Every gate name the file declares, for the error message and for `--list`. */
+function gateNames() {
+  return spec.gates.map((entry) => entry.gate);
+}
+
+/**
+ * One gate, flattened: the inherited steps in order, this gate's inserted where
+ * they asked to be. `requires` accumulates down the chain, because a gate that
+ * cannot run without a secret inherits that need with its steps.
+ */
+function resolveGate(name, seen = []) {
+  const entry = spec.gates.find((candidate) => candidate.gate === name);
+
+  if (entry === undefined) {
+    fail(`no gate named "${name}"; gate-steps.json declares ${gateNames().join(", ")}`);
+  }
+
+  if (seen.includes(name)) {
+    fail(`gate-steps.json extends in a circle: ${[...seen, name].join(" → ")}`);
+  }
+
+  const inherited =
+    entry.extends === undefined ? { steps: [], requires: [] } : resolveGate(entry.extends, [...seen, name]);
+  const steps = [...inherited.steps];
+  const requires = [...inherited.requires];
+
+  for (const declared of entry.steps ?? []) {
+    const { insertBefore, ...step } = declared;
+    const at = insertBefore === undefined ? -1 : steps.findIndex((existing) => existing.name === insertBefore);
+
+    if (insertBefore !== undefined && at === -1) {
+      fail(`${name}: "${step.name}" asks to run before "${insertBefore}", which this gate does not have`);
+    }
+
+    if (at === -1) {
+      steps.push(step);
+    } else {
+      steps.splice(at, 0, step);
+    }
+  }
+
+  for (const variable of entry.requires ?? []) {
+    if (!requires.includes(variable)) {
+      requires.push(variable);
+    }
+  }
+
+  return { steps, requires };
+}
+
+function summarise(name, results) {
   write("");
-  write(`${spec.gate}:`);
+  write(`${name}:`);
   for (const result of results) {
     const mark = result.ok ? "ok  " : "FAIL";
     const seconds = (result.ms / 1000).toFixed(1);
@@ -33,13 +100,39 @@ function summarise(results) {
   }
 }
 
-if (!Array.isArray(spec.steps) || spec.steps.length === 0) {
-  write(`${spec.gate}: no steps declared in gate-steps.json`);
-  process.exit(1);
+const requested = process.argv[2];
+
+if (requested === "--list") {
+  for (const name of gateNames()) {
+    write(name);
+  }
+
+  process.exit(0);
+}
+
+if (requested === undefined) {
+  fail(`say which gate to run: ${gateNames().join(", ")}`, 2);
+}
+
+const gate = resolveGate(requested);
+
+if (gate.steps.length === 0) {
+  fail(`${requested} declares no steps in gate-steps.json`);
+}
+
+for (const variable of gate.requires) {
+  const value = process.env[variable];
+
+  if (value === undefined || value === "") {
+    write(`${requested} needs ${variable}, which is not set.`);
+    write(`  ${requested} declares ${variable} required because a step of it cannot be verified`);
+    write(`  without it. The gate does not skip those steps and report green.`);
+    process.exit(2);
+  }
 }
 
 const results = [];
-for (const step of spec.steps) {
+for (const step of gate.steps) {
   write("");
   write(`▶ ${step.name} — ${step.run}`);
   write(`  ${step.why}`);
@@ -53,13 +146,13 @@ for (const step of spec.steps) {
   results.push({ ...step, ok, ms });
 
   if (!ok) {
-    summarise(results);
+    summarise(requested, results);
     write("");
-    write(`${spec.gate} failed at "${step.name}" (exit ${String(outcome.status ?? outcome.signal)})`);
+    write(`${requested} failed at "${step.name}" (exit ${String(outcome.status ?? outcome.signal)})`);
     process.exit(typeof outcome.status === "number" ? outcome.status : 1);
   }
 }
 
-summarise(results);
+summarise(requested, results);
 write("");
-write(`${spec.gate} green`);
+write(`${requested} green`);
