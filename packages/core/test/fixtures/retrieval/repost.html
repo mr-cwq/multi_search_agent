@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Reposted: what write-ahead logging does to a SQLite file</title>
+  </head>
+  <body>
+    <div class="masthead">
+      <a href="/">Aggregator Daily</a>
+      <a href="/submit">Submit a link</a>
+    </div>
+    <main>
+      <article>
+        <h1>What write-ahead logging does to a SQLite file</h1>
+        <p>
+          This piece was first published elsewhere and is reproduced here with the author's
+          permission.
+        </p>
+        <p>
+          Write-ahead logging changes what a SQLite database file is. In the default rollback journal
+          mode a write copies the original pages aside, edits the database in place and deletes the
+          copy once the transaction commits. In WAL mode the edits go to a separate log that readers
+          consult alongside the database, and the database file itself is only touched during a
+          checkpoint. The practical result is that a reader never blocks a writer and a writer never
+          blocks a reader, which is the property most applications actually want.
+        </p>
+        <p>
+          The cost is in the file set. A database in WAL mode is three files while it is open: the
+          database, the log, and a shared-memory index that lets readers find the end of the log
+          without asking the writer. That index is memory-mapped, so it does not survive being copied
+          on its own, and a backup that takes the database file without the log is a backup of an
+          older state of the world. The backup API understands this and copies a consistent snapshot;
+          a file copy does not.
+        </p>
+        <p>
+          Checkpointing is where the operational surprises live. The log grows until something folds
+          its pages back into the database, and the default threshold is a thousand pages, which for a
+          busy service means the log is being written and folded continuously. A long-running read
+          transaction holds the checkpoint back, because folding pages a reader might still need would
+          change what that reader sees. The symptom is a log that keeps growing while everything looks
+          healthy, and the fix is almost always a query that forgot to finish.
+        </p>
+        <p>
+          If you liked this, the aggregator runs a weekly digest of storage writing.
+        </p>
+      </article>
+    </main>
+    <footer>
+      <p>© 2026 Aggregator Daily. Terms. Cookies.</p>
+    </footer>
+  </body>
+</html>

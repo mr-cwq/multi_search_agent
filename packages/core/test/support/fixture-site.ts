@@ -5,6 +5,7 @@ import { createGzip } from "node:zlib";
 import { FIXTURE, HUGE_DECODED_BYTES, SENTENCES } from "./fetch-contract.js";
 import { BIG5_PAGE, BOGUS_CHARSET_PAGE, GBK_PAGE, SHIFT_JIS_PAGE } from "./legacy-pages.js";
 import { PAGE_BYTES } from "./page-fixtures.js";
+import { RETRIEVAL_PAGES } from "./retrieval-pages.js";
 
 /**
  * A local site, on a loopback port, serving the fixtures the contract cases
@@ -54,6 +55,9 @@ export const JUMPS = {
 } as const;
 
 const LINE = `${SENTENCES.page} `;
+
+/** Every page the site serves from a file: the ingest fixtures and the retrieval ones. */
+const SERVED: ReadonlyMap<string, Buffer> = new Map([...PAGE_BYTES, ...RETRIEVAL_PAGES]);
 
 function html(text: string): string {
   return `<html><body><p>${text}</p></body></html>`;
@@ -148,10 +152,10 @@ export async function startFixtureSite(): Promise<FixtureSite> {
       openPerHost.set(host, (openPerHost.get(host) ?? 1) - 1);
     });
 
-    // The ingest fixtures are files, not code: their HTML is read from
-    // `test/fixtures/pages/<name>` so that what a case asserts about a page sits
-    // next to the page. Anything not in the map falls through to the switch.
-    const page = PAGE_BYTES.get(path);
+    // The ingest and retrieval fixtures are files, not code: their HTML is read
+    // from `test/fixtures/…` so that what a case asserts about a page sits next
+    // to the page. Anything not in the map falls through to the switch.
+    const page = SERVED.get(path);
 
     if (page !== undefined) {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });

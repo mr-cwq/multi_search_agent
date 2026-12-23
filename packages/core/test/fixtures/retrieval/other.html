@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Full-text search in SQLite, without a server</title>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="/">Front page</a>
+        <a href="/topics/storage">Browse topics</a>
+        <a href="/newsletter">Newsletter signup</a>
+      </nav>
+    </header>
+    <main>
+      <article>
+        <h1>Full-text search in SQLite, without a server</h1>
+        <div class="byline">By M. Iqbal, 19 May 2026</div>
+        <p>
+          SQLite ships a full-text index that lives in an ordinary table, and for a corpus that fits
+          on one disk it removes the need for a search server entirely. The index is declared as a
+          virtual table, one row per document, and queries use a match operator with a syntax that
+          borrows from web search: quoted phrases, prefixes, and the near operator for proximity. The
+          ranking function is BM25 by default, which is a reasonable place to start and, for small
+          corpora, usually where people stop.
+        </p>
+        <p>
+          The part that surprises newcomers is tokenization. An index built with the default
+          tokenizer will not find words inside identifiers such as camelCase or snake_case unless the
+          tokenizer is told to split them, and it will treat a hyphenated word as two tokens. For
+          source code and technical notes that is the difference between a useful index and a demo,
+          so the tokenizer choice deserves the same attention as the query syntax.
+        </p>
+        <p>
+          Maintenance is the other half. Every insert updates the index in the same transaction, so
+          write throughput pays for the index on the spot, and a bulk import is several times slower
+          until it is wrapped in one transaction. Rebuilding from scratch is fast enough that the
+          honest advice for a corpus under a million documents is to rebuild rather than to repair.
+        </p>
+      </article>
+    </main>
+    <footer>
+      <p>© 2026 Example Press. Privacy policy.</p>
+    </footer>
+  </body>
+</html>

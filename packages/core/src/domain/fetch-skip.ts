@@ -35,6 +35,9 @@ export const FETCH_REASONS = [
   "no_article",
   // Selection: the URL ranked, but past the number of pages this run fetches. S1-10.
   "over_budget",
+  // The page was read and is the same article as one already kept under another
+  // URL. S1-11.
+  "near_duplicate",
 ] as const;
 
 export type FetchReason = (typeof FETCH_REASONS)[number];

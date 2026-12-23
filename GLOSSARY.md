@@ -21,7 +21,7 @@ Run 流水线中的一个执行节点，有明确输入、输出与失败语义�
 _Avoid_: Stage, Node, Phase
 
 **Retrieval Round**:
-一次完整的"检索 → 抓取 → 抽取"循环；Run 包含一到多轮，第二轮由证据是否充足触发。
+一次完整的"检索 → 抓取 → 抽取"循环；Run 包含一到多轮，第二轮由证据是否充足触发。S1 里一轮就是 `retrieve(question, deps)` 的一次调用，产出 `Retrieval`（documents / evidence / skips）。
 _Avoid_: Iteration, Loop, Pass
 
 **Query Rewrite**:
@@ -33,7 +33,7 @@ _Avoid_: Expansion, Paraphrase, Reformulation
 _Avoid_: Fallback, Throttle, Kill switch
 
 **Fetch Skip**:
-一条被策略拒绝、根本没有抓取的 URL（SSRF、robots、体积超限），带原因保留下来；它不使 Run 失败。
+一个没有变成 Evidence 的 URL，带 reason 留下来，且不使 Run 失败。两种来源：策略先拒（SSRF、robots、超预算），或者抓到了却读不下去（404、正文抽不出、与已留页面近似重复）。前者带 error code 便于定位；`over_budget` 与 `near_duplicate` 是运行的决定而非失败，code 为空。
 _Avoid_: Error, Drop, Ignore, Failure
 
 ## 执行角色
@@ -67,6 +67,10 @@ _Avoid_: Ranking config, Weights, Booster
 **Selection**:
 从一批 Search Hit 到本次抓取名单的一步：规范化去重、按 Source Policy 排序、截到预算之内。产出是排序后的候选、可抓取的前缀，以及排到预算之外的 `over_budget` Fetch Skip。
 _Avoid_: Ranking, Filtering, Scoring
+
+**Near Duplicate**:
+两份 Document 读起来是同一篇文章的判定：正文按**字符** 5-gram 切成窗口，Jaccard 相似度 ≥ 0.8 即算同一篇。按字符而非按词，是因为中文无空格，按词切会把整句压成一个 token，任何两篇中文页面都会「相同」。判定在 Selection 之后、落库之前做，输的那条记 `near_duplicate` Fetch Skip，赢家由排名决定而不是响应快慢。
+_Avoid_: Duplicate, Repost, Copy, Clone
 
 **Corroboration**:
 「足够读了多少」的判定：至少 8 条 Evidence 且来自至少 3 份 Document。单个页面被反复引用不算佐证。

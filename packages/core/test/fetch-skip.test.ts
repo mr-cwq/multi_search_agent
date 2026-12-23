@@ -27,6 +27,7 @@ describe("the fetch reason vocabulary", () => {
       "robots_unavailable",
       "no_article",
       "over_budget",
+      "near_duplicate",
     ]);
   });
 
