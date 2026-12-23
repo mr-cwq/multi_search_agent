@@ -107,6 +107,32 @@ CREATE TABLE evidence (
 CREATE UNIQUE INDEX evidence_by_anchor ON evidence (document_id, char_offset, quote_hash);
 `.trim(),
   },
+  {
+    version: 4,
+    name: "0004-step-outputs",
+    sql: `
+CREATE TABLE step_outputs (
+  run_id          TEXT NOT NULL,
+  step_id         TEXT NOT NULL,
+  kind            TEXT NOT NULL,
+  input_hash      TEXT NOT NULL,
+  -- The joint with run_events: the log's step.ended carries the same digest, so
+  -- "the step produced something" and "here is what it produced" can be checked
+  -- against each other. It is not UNIQUE — two steps may compute the same thing.
+  output_hash     TEXT NOT NULL,
+  schema_version  INTEGER NOT NULL,
+  payload_json    TEXT NOT NULL,
+  created_at      INTEGER NOT NULL,
+  PRIMARY KEY (run_id, step_id)
+);
+
+-- Deliberately no foreign keys to runs or steps, and no size CHECK. Whether the
+-- run exists is the log's business, and the memory adapter cannot see it: an FK
+-- here would make the two adapters disagree about which writes are legal. The
+-- size cap is counted in UTF-8 bytes while SQLite's length() counts characters,
+-- so it would pass a payload the domain refuses.
+`.trim(),
+  },
 ];
 
 export const KNOWN_SCHEMA_VERSION = MIGRATIONS.length;

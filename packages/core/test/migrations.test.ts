@@ -31,6 +31,32 @@ function readVersion(path: string): number {
   }
 }
 
+/**
+ * A database exactly as an older build left it: the first `version` migrations
+ * applied from their own text, recorded the way `applyOne` records them. Built
+ * here rather than by migrating and then unwinding, so "the stored checksum did
+ * not change" is a comparison between two independent constructions.
+ */
+function applyPrefix(path: string, version: number): string[] {
+  const db = new Database(path);
+  try {
+    const checksums: string[] = [];
+    for (const migration of MIGRATIONS.slice(0, version)) {
+      db.exec(migration.sql);
+      const checksum = checksumOf(migration.sql);
+      db.prepare(
+        "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?, ?, ?, ?)",
+      ).run(migration.version, migration.name, checksum, Date.now());
+      checksums.push(checksum);
+    }
+    db.pragma(`user_version = ${String(version)}`);
+
+    return checksums;
+  } finally {
+    db.close();
+  }
+}
+
 describe("migrations", () => {
   it("brings an empty database to the known version and reports what it ran", () => {
     const path = freshPath();
@@ -67,6 +93,7 @@ describe("migrations", () => {
     // first two migrations applied, the documents and evidence tables gone.
     // This is the "old database" case the ticket names.
     const db = new Database(path);
+    db.exec("DROP TABLE step_outputs");
     db.exec("DROP TABLE evidence");
     db.exec("DROP TABLE documents");
     db.prepare("DELETE FROM schema_migrations WHERE version > 2").run();
@@ -77,7 +104,7 @@ describe("migrations", () => {
 
     expect(report.ok).toBe(true);
     if (report.ok) {
-      expect(report.value.applied).toEqual(["0003-documents-and-evidence"]);
+      expect(report.value.applied).toEqual(["0003-documents-and-evidence", "0004-step-outputs"]);
       expect(report.value.version).toBe(KNOWN_SCHEMA_VERSION);
     }
     expect(readVersion(path)).toBe(KNOWN_SCHEMA_VERSION);
@@ -88,10 +115,48 @@ describe("migrations", () => {
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .all() as { name: string }[];
       expect(tables.map((table) => table.name)).toEqual(
-        expect.arrayContaining(["documents", "evidence"]),
+        expect.arrayContaining(["documents", "evidence", "step_outputs"]),
       );
     } finally {
       migrated.close();
+    }
+  });
+
+  it("brings a database at 0003 up to this build without touching what 0001-0003 recorded", () => {
+    const path = freshPath();
+    const atThree = applyPrefix(path, 3);
+    expect(atThree).toHaveLength(3);
+
+    const report = migrateDatabase(path);
+
+    expect(report.ok).toBe(true);
+    if (report.ok) {
+      expect(report.value.applied).toEqual(["0004-step-outputs"]);
+      expect(report.value.version).toBe(KNOWN_SCHEMA_VERSION);
+    }
+
+    // Append-only, seen from the record: the three rows a 0003 database had are
+    // byte-for-byte what a 0004 database still has, so nothing was re-hashed to
+    // make room for the new migration.
+    const db = new Database(path);
+    try {
+      const rows = db.prepare("SELECT version, checksum FROM schema_migrations ORDER BY version").all() as {
+        version: number;
+        checksum: string;
+      }[];
+      expect(rows.slice(0, 3)).toEqual([
+        { version: 1, checksum: atThree[0] },
+        { version: 2, checksum: atThree[1] },
+        { version: 3, checksum: atThree[2] },
+      ]);
+      expect(rows[3]?.checksum).toBe(checksumOf(MIGRATIONS[3]?.sql ?? ""));
+
+      const table = db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'step_outputs'")
+        .get() as { name: string } | undefined;
+      expect(table?.name).toBe("step_outputs");
+    } finally {
+      db.close();
     }
   });
 
