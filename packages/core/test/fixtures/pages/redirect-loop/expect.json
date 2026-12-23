@@ -1,0 +1,6 @@
+{
+  "route": "/jump/self",
+  "outcome": "refused",
+  "code": "E_FETCH_BLOCKED",
+  "reason": "redirect_limit"
+}

@@ -4,6 +4,7 @@ import { createGzip } from "node:zlib";
 
 import { FIXTURE, HUGE_DECODED_BYTES, SENTENCES } from "./fetch-contract.js";
 import { BIG5_PAGE, BOGUS_CHARSET_PAGE, GBK_PAGE, SHIFT_JIS_PAGE } from "./legacy-pages.js";
+import { PAGE_BYTES } from "./page-fixtures.js";
 
 /**
  * A local site, on a loopback port, serving the fixtures the contract cases
@@ -146,6 +147,18 @@ export async function startFixtureSite(): Promise<FixtureSite> {
       open -= 1;
       openPerHost.set(host, (openPerHost.get(host) ?? 1) - 1);
     });
+
+    // The ingest fixtures are files, not code: their HTML is read from
+    // `test/fixtures/pages/<name>` so that what a case asserts about a page sits
+    // next to the page. Anything not in the map falls through to the switch.
+    const page = PAGE_BYTES.get(path);
+
+    if (page !== undefined) {
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.end(page);
+
+      return;
+    }
 
     switch (path) {
       case "/robots.txt": {

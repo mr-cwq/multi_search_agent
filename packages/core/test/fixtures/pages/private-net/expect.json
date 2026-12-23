@@ -1,0 +1,6 @@
+{
+  "route": "/jump/local",
+  "outcome": "refused",
+  "code": "E_FETCH_BLOCKED",
+  "reason": "private_address"
+}

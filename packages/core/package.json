@@ -15,8 +15,10 @@
     "build": "tsc -b tsconfig.build.json"
   },
   "dependencies": {
+    "@mozilla/readability": "0.6.0",
     "better-sqlite3": "^13.2.0",
     "jsonc-parser": "^3.3.1",
+    "linkedom": "0.18.15",
     "pino": "^10.4.0",
     "robots-parser": "^3.1.2",
     "undici": "^8.14.1",

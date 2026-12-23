@@ -1,0 +1,6 @@
+{
+  "route": "/mojibake",
+  "outcome": "refused",
+  "code": "E_FETCH_BLOCKED",
+  "reason": "no_article"
+}

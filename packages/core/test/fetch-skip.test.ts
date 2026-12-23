@@ -25,6 +25,7 @@ describe("the fetch reason vocabulary", () => {
       "cancelled",
       "robots_disallowed",
       "robots_unavailable",
+      "no_article",
     ]);
   });
 

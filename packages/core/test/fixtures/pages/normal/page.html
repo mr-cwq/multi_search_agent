@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Node 22's built-in SQLite, one year in</title>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="/">Front page</a>
+        <a href="/topics">Browse topics</a>
+        <a href="/newsletter">Newsletter signup</a>
+      </nav>
+    </header>
+    <main>
+      <article>
+        <h1>Node 22's built-in SQLite, one year in</h1>
+        <div class="byline">By A. Writer, 14 March 2026</div>
+        <p>
+          Node.js shipped a built-in SQLite driver in version 22.5.0, and the first thing a reader
+          notices is how little of a framework it is. There is no query builder, no migration runner
+          and no schema inspector. The module offers a synchronous database handle, prepared
+          statements and a backup routine, and it leaves almost everything else to the caller, which
+          is a design decision rather than a gap.
+        </p>
+        <p>
+          That decision has consequences that only show up under load. A synchronous driver blocks
+          the event loop for the duration of every statement, so a query over a large table stalls
+          every other request in the process. For a command-line tool or a small service with a local
+          file this is fine, and the absence of a thread pool is a feature. For anything serving many
+          connections at once it is a constraint that has to be designed around rather than tuned
+          away.
+        </p>
+        <h2>What the API does cover</h2>
+        <p>
+          The parts that exist are small and complete. Prepared statements are first-class,
+          transactions are explicit, and the backup method can copy a live database to another file
+          without stopping writers. Named parameters work, integers arrive as JavaScript numbers
+          until they exceed the safe range, and blobs come back as buffers that can be written
+          straight to disk. None of this is surprising, and none of it is meant to be.
+        </p>
+        <p>
+          What is missing is equally clear: there is no connection pool, no busy-timeout
+          configuration beyond a single pragma, and no support for extensions. A team that needs
+          those has to keep the native driver it was already using, which is why the built-in module
+          reads as a floor rather than a replacement.
+        </p>
+      </article>
+    </main>
+    <footer>
+      <p>© 2026 Example Press. Privacy policy.</p>
+    </footer>
+  </body>
+</html>

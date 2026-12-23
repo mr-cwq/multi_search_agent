@@ -36,7 +36,7 @@ const LAYERS = [
   {
     layer: "adapters",
     forbiddenLayers: ["pipeline"],
-    allowedPackages: ["better-sqlite3", "jsonc-parser", "pino", "robots-parser", "undici", "zod"],
+    allowedPackages: ["@mozilla/readability", "better-sqlite3", "jsonc-parser", "linkedom", "pino", "robots-parser", "undici", "zod"],
   },
   {
     layer: "pipeline",
@@ -45,7 +45,7 @@ const LAYERS = [
   },
 ];
 
-const KNOWN_PACKAGES = ["better-sqlite3", "fastify", "jsonc-parser", "pino", "robots-parser", "undici", "zod"];
+const KNOWN_PACKAGES = ["@mozilla/readability", "better-sqlite3", "fastify", "jsonc-parser", "linkedom", "pino", "robots-parser", "undici", "zod"];
 
 function restrictedFor(layer) {
   const imports = layer.forbiddenLayers.flatMap((forbidden) => [

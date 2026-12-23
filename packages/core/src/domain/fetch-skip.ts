@@ -31,6 +31,8 @@ export const FETCH_REASONS = [
   // this run does not go where it cannot ask. S1-06.
   "robots_disallowed",
   "robots_unavailable",
+  // The page arrived and had nothing to quote: no prose, or mojibake. S1-09.
+  "no_article",
 ] as const;
 
 export type FetchReason = (typeof FETCH_REASONS)[number];

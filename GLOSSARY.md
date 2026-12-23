@@ -64,6 +64,14 @@ _Avoid_: Result, Link, Item, SearchResult
 一次抓取得到的页面正文（规范化文本）。一个 URL 只对应一份 Document，首次抓取即定稿；Evidence 的 quote 与 offset 锚定在它上面，所以它被读回时不必重抓页面。
 _Avoid_: Page, HTML, Content, Body
 
+**Ingest**:
+把一个抓到的页面变成一份 Document 与若干可引用 Passage 的那一步：抽取正文、合成文本、切块。它不落库，也不发请求。
+_Avoid_: Parse, Index, Import
+
+**Untrusted Boundary**:
+包裹抓取内容的不可伪造标记对（`<<<UNTRUSTED:<nonce>>>` … `<<<END-UNTRUSTED:<nonce>>>`）。内容中的 `<<<` / `>>>` 先被中和，因此标记在输出里只出现两次；它只作用于喂给模型的内容，不作用于 Evidence。
+_Avoid_: Sanitizer, Guardrail, XML tag
+
 **Claim**:
 报告中的一条断言，是对研究问题的一个可判断真假的表述。
 _Avoid_: Statement, Fact, Assertion, Finding

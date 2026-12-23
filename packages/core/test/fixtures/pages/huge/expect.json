@@ -1,0 +1,6 @@
+{
+  "route": "/huge",
+  "outcome": "refused",
+  "code": "E_FETCH_TOO_LARGE",
+  "reason": "too_large"
+}

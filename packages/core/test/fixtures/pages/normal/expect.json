@@ -1,0 +1,10 @@
+{
+  "route": "/article",
+  "outcome": "document",
+  "mustContain": [
+    "Node.js shipped a built-in SQLite driver in version 22.5.0",
+    "it leaves almost everything else to the caller",
+    "there is no connection pool"
+  ],
+  "mustNotContain": ["Browse topics", "Newsletter signup", "Privacy policy", "© 2026 Example Press"]
+}

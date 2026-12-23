@@ -3,6 +3,13 @@ engineStrict: true
 packages:
   - "apps/*"
   - "packages/*"
+
+# htmlparser2 10 still declares domutils ^3.2.2, and every domutils up to 4.0.2
+# is under advisories (GHSA-42h4-gpjh-8xhf and five more) that matter here: this
+# project feeds linkedom HTML it did not write. domutils 4 is the patched line,
+# and the extractor's own suite is what proves the bump parses the same pages.
+overrides:
+  "htmlparser2>domutils": "4.1.2"
 minimumReleaseAgeExclude:
   - "@typescript-eslint/eslint-plugin@8.77.0"
   - "@typescript-eslint/parser@8.77.0"
