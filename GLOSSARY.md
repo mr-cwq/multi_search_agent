@@ -91,6 +91,14 @@ _Avoid_: Bot, Worker, Subagent
 被动能力：给定结构化输入返回结构化输出，自身不做决策。
 _Avoid_: Plugin, Integration, Connector
 
+**Scheduler**:
+每个 Run 一个，只做四件事：并行、重试、预算、取消（ADR-0006）。它决定下一步跑不跑——先看预算，再看证据够不够——并且是 `run.degraded` 的唯一写入者与终态的唯一判定者（ADR-0012）。它从不自己记花了多少钱：每次折叠 `step.ended` 得出（ADR-0007），因此崩溃也不会留下与事实不符的总额。
+_Avoid_: Orchestrator, Engine, Executor, Workflow
+
+**Step Runner**:
+一步怎么发生的实现：按序写 `step.created` / `step.status` / `step.ended`、落产物、答复 outcome 与 attempts，以及它这一步意味着的降级。调度器只认这个接缝，所以整条管线可以在测试里跑完，不需要 socket、模型或任何等待。
+_Avoid_: Handler, Job, Task, Worker, Adapter
+
 ## 证据与声明
 
 **Source**:

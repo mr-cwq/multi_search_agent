@@ -325,5 +325,67 @@ describe("giving up", () => {
 
     assert.deepEqual(port.requested(), []);
   });
+
+  it("cancels a request queued for a socket at once, rather than when the socket frees", async () => {
+    let releaseSocket!: () => void;
+    const held = new Promise<void>((resolve) => {
+      releaseSocket = resolve;
+    });
+    const requested: string[] = [];
+
+    const port: FetchPort = {
+      fetch: async (target): Promise<Result<FetchResponse, AppError>> => {
+        requested.push(target.url);
+        await held;
+
+        return ok({
+          url: target.url,
+          status: 200,
+          headers: { "content-type": "text/html" },
+          body: (async function* () {
+            await Promise.resolve();
+            yield Buffer.from(PAGE_HTML);
+          })(),
+          discard: () => undefined,
+        });
+      },
+    };
+    const clock = createFakeClock();
+    const robots = createRobotsPolicy({
+      port,
+      resolve: permissiveResolve,
+      parser: createRobotsParser(),
+      clock,
+      userAgent: UA,
+    });
+    // One socket, so the second caller is genuinely queued behind the first.
+    const fetcher = createPoliteFetcher({ port, robots, clock, policy: { respectRobots: false, maxConcurrent: 1 } });
+
+    const drain = async (): Promise<void> => {
+      for (let turn = 0; turn < 8; turn += 1) {
+        await new Promise<void>((resolve) => {
+          setImmediate(resolve);
+        });
+      }
+    };
+
+    const first = fetcher.fetch(targetFor("/a", "a.test"));
+    await drain();
+
+    const controller = new AbortController();
+    const queued = fetcher.fetch(targetFor("/b", "b.test"), controller.signal);
+    await drain();
+
+    controller.abort();
+    const cancelledPage = await queued;
+
+    assert.equal(cancelledPage.ok, false);
+    assert.equal(cancelledPage.ok ? "" : cancelledPage.error.code, "E_CANCELLED");
+    assert.deepEqual(requested, ["http://a.test/a"], "the queued caller never opened a socket");
+
+    releaseSocket();
+    assert.equal((await first).ok, true, "and the socket it never held still works for its owner");
+    assert.equal(fetcher.started(), 1);
+  });
 });
 

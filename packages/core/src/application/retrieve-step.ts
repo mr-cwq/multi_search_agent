@@ -109,6 +109,8 @@ export interface RetrieveStepOutcome {
   readonly evidenceCount: number;
   /** Why the round produced nothing, when it produced nothing. */
   readonly detail: string | null;
+  /** The passages the round kept — what a corroboration count is taken of. */
+  readonly evidence: readonly Evidence[];
   /** True when a finished round at this exact input was already in the log. */
   readonly shortCircuited: boolean;
 }
@@ -142,17 +144,25 @@ function combineSignals(...signals: readonly (AbortSignal | undefined)[]): Abort
   return present.length === 0 ? undefined : AbortSignal.any(present);
 }
 
-/** The counts a finished round reported, read back off the artifact it left. */
-function countsOf(payload: unknown): { documentCount: number; evidenceCount: number } {
+/** What a finished round reported, read back off the artifact it left. */
+function countsOf(payload: unknown): {
+  documentCount: number;
+  evidenceCount: number;
+  evidence: readonly Evidence[];
+} {
   if (typeof payload !== "object" || payload === null) {
-    return { documentCount: 0, evidenceCount: 0 };
+    return { documentCount: 0, evidenceCount: 0, evidence: [] };
   }
 
+  // The artifact was written by this module one call ago and `get` returns what
+  // `put` stored, so the cast reads our own record rather than a stranger's JSON.
   const record = payload as Partial<RetrievalRecord>;
+  const evidence = Array.isArray(record.evidence) ? record.evidence : [];
 
   return {
     documentCount: Array.isArray(record.documents) ? record.documents.length : 0,
-    evidenceCount: Array.isArray(record.evidence) ? record.evidence.length : 0,
+    evidenceCount: evidence.length,
+    evidence,
   };
 }
 
@@ -225,6 +235,7 @@ export async function runRetrieveStep(
         documentCount: counts.documentCount,
         evidenceCount: counts.evidenceCount,
         detail: null,
+        evidence: counts.evidence,
         shortCircuited: true,
       });
     }
@@ -368,6 +379,8 @@ interface Ending {
   readonly detail: string | null;
   readonly documentCount: number;
   readonly evidenceCount: number;
+  /** Filled on the one ending that produced passages: a failed round kept none. */
+  readonly evidence?: readonly Evidence[];
 }
 
 function end(
@@ -402,6 +415,7 @@ function end(
     documentCount: ending.documentCount,
     evidenceCount: ending.evidenceCount,
     detail: ending.detail,
+    evidence: ending.evidence ?? [],
     shortCircuited: false,
   });
 }

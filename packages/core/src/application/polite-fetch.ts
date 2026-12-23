@@ -9,6 +9,7 @@ import { fetchPage } from "./fetch-page.js";
 import type { FetchPolicy, FetchedPage } from "./fetch-page.js";
 import type { RobotsPolicy } from "./robots-policy.js";
 import { robotsSkipError } from "./robots-policy.js";
+import { createSemaphore } from "./semaphore.js";
 
 /**
  * The politeness gate: the thing that decides *when* a URL may be asked, in
@@ -104,8 +105,32 @@ export function createPoliteFetcher(options: PoliteFetcherOptions): PoliteFetche
   const hosts = new Map<string, HostState>();
   const tails = new Map<string, Promise<void>>();
 
-  let slots = policy.maxConcurrent;
-  const waiting: (() => void)[] = [];
+  // Six sockets, counted by the same cancellable semaphore the model slots use, so
+  // a run cancelled while queued for a socket stops now rather than when the
+  // socket frees. A cap below one is not a policy, it is a stall: it is raised to
+  // one and said out loud once.
+  const capacity = Number.isInteger(policy.maxConcurrent) && policy.maxConcurrent >= 1 ? policy.maxConcurrent : 1;
+  if (capacity !== policy.maxConcurrent) {
+    options.warn?.("maxConcurrent must be a whole number from 1; using 1", {
+      maxConcurrent: String(policy.maxConcurrent),
+    });
+  }
+
+  const slots = createSemaphore(capacity);
+  if (!slots.ok) {
+    // Unreachable: the capacity above is validated. Throwing here would be a
+    // construction-time lie about a fetch, so the error is surfaced as the
+    // fetcher's own answer instead.
+    const refused = slots.error;
+
+    return {
+      fetch: () => Promise.resolve(err(refused)),
+      started: () => 0,
+    };
+  }
+
+  const sockets = slots.value;
+
   let started = 0;
 
   if (!policy.respectRobots) {
@@ -114,41 +139,6 @@ export function createPoliteFetcher(options: PoliteFetcherOptions): PoliteFetche
     options.warn?.("robots.txt is not being read: respectRobots is off", {
       respect_robots: false,
     });
-  }
-
-  function takeSlot(): Promise<void> {
-    if (slots > 0) {
-      slots -= 1;
-
-      return Promise.resolve();
-    }
-
-    return new Promise<void>((resolve) => {
-      waiting.push(resolve);
-    });
-  }
-
-  function releaseSlot(): void {
-    const next = waiting.shift();
-
-    if (next === undefined) {
-      slots += 1;
-
-      return;
-    }
-
-    next();
-  }
-
-  /** Runs `work` while holding one of the process's sockets. */
-  async function withSlot<T>(work: () => Promise<Result<T, AppError>>): Promise<Result<T, AppError>> {
-    await takeSlot();
-
-    try {
-      return await work();
-    } finally {
-      releaseSlot();
-    }
   }
 
   function stateOf(origin: string): HostState {
@@ -191,7 +181,17 @@ export function createPoliteFetcher(options: PoliteFetcherOptions): PoliteFetche
     target: FetchTarget,
     signal: AbortSignal | undefined,
   ): Promise<Result<{ crawlDelayMs: number | null; skip: AppError | null; fromCache: boolean }, AppError>> {
-    const verdict = await withSlot(async () => options.robots.check(target, signal));
+    const held = await sockets.acquire(signal);
+    if (!held.ok) {
+      return held;
+    }
+
+    let verdict: Awaited<ReturnType<RobotsPolicy["check"]>>;
+    try {
+      verdict = await options.robots.check(target, signal);
+    } finally {
+      held.value();
+    }
 
     if (!verdict.ok) {
       return verdict;
@@ -254,18 +254,26 @@ export function createPoliteFetcher(options: PoliteFetcherOptions): PoliteFetche
       return err(cancelled(target));
     }
 
-    started += 1;
-
     let page: Result<FetchedPage, AppError>;
 
+    // The wait for a socket is cancellation's too: a run that stopped does not get
+    // to keep a queued request alive until someone else finishes.
+    const held = await sockets.acquire(signal);
+    if (!held.ok) {
+      return held;
+    }
+
+    // Counted once the socket is held: a request that was cancelled while queued
+    // never started, and `started()` is what the metrics report as traffic.
+    started += 1;
+
     try {
-      page = await withSlot(async () =>
-        fetchPage(options.port, target, {
-          ...options.fetchPolicy,
-          ...(signal === undefined ? {} : { signal }),
-        }),
-      );
+      page = await fetchPage(options.port, target, {
+        ...options.fetchPolicy,
+        ...(signal === undefined ? {} : { signal }),
+      });
     } finally {
+      held.value();
       state.lastDoneAt = options.clock.now();
     }
 

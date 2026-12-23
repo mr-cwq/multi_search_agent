@@ -91,3 +91,7 @@ export function stepRunningEventId(runId: string, stepId: string, attempt: numbe
 export function stepEndedEventId(runId: string, stepId: string, attempt: number): string {
   return `${runId}:${stepId}:ended:${String(attempt)}`;
 }
+
+export function stepRetriedEventId(runId: string, stepId: string, attempt: number): string {
+  return `${runId}:${stepId}:retried:${String(attempt)}`;
+}

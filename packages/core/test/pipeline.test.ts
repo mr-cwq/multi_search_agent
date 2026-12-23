@@ -1,0 +1,597 @@
+import assert from "node:assert/strict";
+
+import { describe, expect, it } from "vitest";
+
+import { createMemoryRunStore } from "../src/adapters/memory/run-store.js";
+import { runPipeline } from "../src/application/pipeline.js";
+import type { PipelineDeps, PipelineEstimates } from "../src/application/pipeline.js";
+import type {
+  PlanCallResult,
+  PipelineSteps,
+  RetrieveCallResult,
+  SynthesizeCallResult,
+} from "../src/application/pipeline-steps.js";
+import { createSemaphore } from "../src/application/semaphore.js";
+import type { SemaphoreHandle } from "../src/application/semaphore.js";
+import { appError } from "../src/domain/errors.js";
+import type { AppError, AppErrorCode } from "../src/domain/errors.js";
+import { err, ok } from "../src/domain/result.js";
+import type { Result } from "../src/domain/result.js";
+import type { Run } from "../src/domain/run.js";
+import type { RunConstraints, StepKind } from "../src/domain/run.js";
+import type { DegradeReason, RunDegradedPayload, StepOutcome } from "../src/domain/run-event.js";
+import type { RunStore } from "../src/ports/run-store.js";
+import { createFakeClock } from "./support/fake-clock.js";
+import type { FakeClock } from "./support/fake-clock.js";
+
+/**
+ * The scheduler, driven by a runner that writes real Step events and answers with
+ * outcomes the test chose. Nothing here waits: the clock is fake, so a two-second
+ * backoff costs one loop turn and the suite asserts the number instead.
+ *
+ * The fake runner writes its own events because that is the seam's contract — the
+ * scheduler never writes `step.*`, and `outcomeOf` reads the log, so a runner that
+ * only returned values would prove the terminal status on a log it had not kept.
+ */
+
+const RUN_ID = "run_pipeline";
+const QUESTION = "how does fts5 rank";
+const CONSTRAINT: RunConstraints = { maxRounds: 1, budgetUsd: 0.3 };
+const CHEAP: PipelineEstimates = { round: 1_000, query: 100, synthesis: 1_000 };
+
+interface RunnerScript {
+  plan?(call: number): Result<PlanCallResult, AppError>;
+  retrieve?(round: number, call: number): Result<RetrieveCallResult, AppError>;
+  synthesize?(call: number): Result<SynthesizeCallResult, AppError>;
+}
+
+interface Harness {
+  readonly runs: RunStore;
+  readonly clock: FakeClock;
+  /** The handle behind deps.llmSlots, kept so the test can watch the slots. */
+  readonly slots: SemaphoreHandle;
+  readonly deps: PipelineDeps;
+  readonly calls: string[];
+  readonly queriesSeen: (readonly string[])[];
+}
+
+const NO_DEGRADE: RunDegradedPayload | null = null;
+
+/** Writes one attempt's three events, the way a real runner does. */
+function writeStep(
+  runs: RunStore,
+  stepId: string,
+  kind: StepKind,
+  outcome: StepOutcome,
+  attempt: number,
+  code: AppErrorCode | null,
+  at: number,
+): void {
+  const snapshot = runs.getRun(RUN_ID);
+  assert.ok(snapshot.ok);
+
+  if (!snapshot.value.steps.some((step) => step.id === stepId)) {
+    const created = runs.appendEvent(RUN_ID, {
+      eventId: `${RUN_ID}:${stepId}:created`,
+      at,
+      payload: {
+        type: "step.created",
+        step: {
+          id: stepId,
+          runId: RUN_ID,
+          kind,
+          inputHash: `hash-${stepId}`,
+          status: "pending",
+          attempts: 1,
+          createdAt: at,
+        },
+      },
+    });
+    assert.ok(created.ok);
+  }
+
+  const running = runs.appendEvent(RUN_ID, {
+    eventId: `${RUN_ID}:${stepId}:running:${String(attempt)}`,
+    at,
+    payload: { type: "step.status", stepId, status: "running", attempts: attempt },
+  });
+  assert.ok(running.ok);
+
+  const ended = runs.appendEvent(RUN_ID, {
+    eventId: `${RUN_ID}:${stepId}:ended:${String(attempt)}`,
+    at,
+    payload: {
+      type: "step.ended",
+      stepId,
+      outcome,
+      attempts: attempt,
+      ...(code === null ? {} : { code }),
+    },
+  });
+  assert.ok(ended.ok);
+}
+
+function harness(
+  script: RunnerScript,
+  constraints: RunConstraints = CONSTRAINT,
+  overrides: Partial<PipelineDeps> = {},
+): Harness {
+  const runs = createMemoryRunStore();
+  const clock = createFakeClock();
+  const calls: string[] = [];
+  const queriesSeen: (readonly string[])[] = [];
+
+  const run: Run = {
+    id: RUN_ID,
+    question: QUESTION,
+    status: "queued",
+    createdAt: clock.now(),
+    constraints,
+  };
+  assert.ok(runs.createRun(run).ok);
+
+  /** How many attempts the store has recorded for a step, so event ids never repeat. */
+  const attemptOf = (stepId: string): number => {
+    const snapshot = runs.getRun(RUN_ID);
+    assert.ok(snapshot.ok);
+    const step = snapshot.value.steps.find((candidate) => candidate.id === stepId);
+
+    return step === undefined ? 1 : Math.max(step.attempts, 1);
+  };
+
+  let planCalls = 0;
+  let synthCalls = 0;
+  const roundCalls = new Map<number, number>();
+
+  /** The attempt number the log implies, so a runner's answer agrees with its events. */
+  const numbered = <T extends { readonly attempts: number }>(
+    answered: Result<T, AppError>,
+    attempt: number,
+  ): Result<T, AppError> => (answered.ok ? ok({ ...answered.value, attempts: attempt }) : answered);
+
+  const steps: PipelineSteps = {
+    plan: () => {
+      planCalls += 1;
+      calls.push("plan");
+      const answered = script.plan?.(planCalls) ?? ok(planned());
+      const attempt = attemptOf("plan");
+      writeStep(
+        runs,
+        "plan",
+        "plan",
+        answered.ok ? answered.value.outcome : "failed",
+        attempt,
+        answered.ok ? answered.value.code : answered.error.code,
+        clock.now(),
+      );
+
+      return Promise.resolve(numbered(answered, attempt));
+    },
+
+    retrieve: (input) => {
+      const call = (roundCalls.get(input.round) ?? 0) + 1;
+      roundCalls.set(input.round, call);
+      calls.push(`retrieve-r${String(input.round)}`);
+      queriesSeen.push([...input.queries]);
+
+      const answered = script.retrieve?.(input.round, call) ?? ok(retrieved([{ documentId: "doc_1" }]));
+      const stepId = `retrieve-r${String(input.round)}`;
+      const attempt = attemptOf(stepId);
+      writeStep(
+        runs,
+        stepId,
+        "retrieve",
+        answered.ok ? answered.value.outcome : "failed",
+        attempt,
+        answered.ok ? answered.value.code : answered.error.code,
+        clock.now(),
+      );
+
+      return Promise.resolve(numbered(answered, attempt));
+    },
+
+    synthesize: () => {
+      synthCalls += 1;
+      calls.push("synthesize");
+      const answered = script.synthesize?.(synthCalls) ?? ok(synthesized());
+      const attempt = attemptOf("synthesize");
+      writeStep(
+        runs,
+        "synthesize",
+        "synthesize",
+        answered.ok ? answered.value.outcome : "failed",
+        attempt,
+        answered.ok ? answered.value.code : answered.error.code,
+        clock.now(),
+      );
+
+      return Promise.resolve(numbered(answered, attempt));
+    },
+  };
+
+  const slots = createSemaphore(1);
+  assert.ok(slots.ok);
+
+  return {
+    runs,
+    clock,
+    slots: slots.value,
+    calls,
+    queriesSeen,
+    deps: { runs, clock, steps, llmSlots: slots.value, ...overrides },
+  };
+}
+
+function planned(overrides: Partial<PlanCallResult> = {}): PlanCallResult {
+  return {
+    stepId: "plan",
+    outcome: "succeeded",
+    code: null,
+    attempts: 1,
+    degrade: NO_DEGRADE,
+    queries: ["fts5 bm25", "fts5 ranking", "sqlite fts5 phrase"],
+    outline: ["What fts5 is", "How it ranks"],
+    source: "plan",
+    outputHash: "plan-hash",
+    ...overrides,
+  };
+}
+
+function retrieved(
+  evidence: readonly { documentId: string }[],
+  overrides: Partial<RetrieveCallResult> = {},
+): RetrieveCallResult {
+  return {
+    stepId: "retrieve-r1",
+    outcome: "succeeded",
+    code: null,
+    attempts: 1,
+    degrade: NO_DEGRADE,
+    evidence,
+    ...overrides,
+  };
+}
+
+function synthesized(overrides: Partial<SynthesizeCallResult> = {}): SynthesizeCallResult {
+  return {
+    stepId: "synthesize",
+    outcome: "succeeded",
+    code: null,
+    attempts: 1,
+    degrade: NO_DEGRADE,
+    hasReport: true,
+    ...overrides,
+  };
+}
+
+function degradedWith(reason: DegradeReason): RunDegradedPayload {
+  return { type: "run.degraded", reason, atRound: 0, detail: `${reason} happened` };
+}
+
+function degradeReasons(runs: RunStore): DegradeReason[] {
+  const events = runs.listEvents(RUN_ID);
+  assert.ok(events.ok);
+
+  return events.value.flatMap((event) =>
+    event.payload.type === "run.degraded" ? [event.payload.reason] : [],
+  );
+}
+
+function statusOf(runs: RunStore): string {
+  const snapshot = runs.getRun(RUN_ID);
+  assert.ok(snapshot.ok);
+
+  return snapshot.value.run.status;
+}
+
+function runStatuses(runs: RunStore): string[] {
+  const events = runs.listEvents(RUN_ID);
+  assert.ok(events.ok);
+
+  return events.value.flatMap((event) =>
+    event.payload.type === "run.status" ? [event.payload.status] : [],
+  );
+}
+
+describe("the pipeline", () => {
+  it("plans, reads one round, and reports: succeeded", async () => {
+    const wired = harness({});
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("succeeded");
+    expect(outcome.value.rounds).toBe(1);
+    expect(outcome.value.degraded).toEqual([]);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize"]);
+    expect(statusOf(wired.runs)).toBe("succeeded");
+  });
+
+  it("moves the run into running before the first step, and writes the terminal status once", async () => {
+    const wired = harness({});
+
+    await runPipeline(RUN_ID, wired.deps);
+
+    expect(runStatuses(wired.runs)).toEqual(["running", "succeeded"]);
+  });
+
+  it("keeps reading while corroboration is short, and stops at maxRounds", async () => {
+    // One passage per round, five required: the run uses both permitted rounds.
+    const wired = harness({}, { maxRounds: 2, budgetUsd: 1 });
+    const deps: PipelineDeps = {
+      ...wired.deps,
+      estimates: CHEAP,
+      corroboration: { minEvidence: 5, minDocuments: 2 },
+    };
+
+    const outcome = await runPipeline(RUN_ID, deps);
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.rounds).toBe(2);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "retrieve-r2", "synthesize"]);
+  });
+
+  it("judges corroboration over every round so far, not the last one", async () => {
+    // Five passages a round from two documents, eight required: neither round is
+    // enough on its own, the two together are — so the run must stop at round 2,
+    // not burn maxRounds.
+    let round = 0;
+    const wired = harness(
+      {
+        retrieve: () => {
+          round += 1;
+          return ok(
+            retrieved([
+              { documentId: `doc_${String(round)}a` },
+              { documentId: `doc_${String(round)}a` },
+              { documentId: `doc_${String(round)}a` },
+              { documentId: `doc_${String(round)}b` },
+              { documentId: `doc_${String(round)}b` },
+            ]),
+          );
+        },
+      },
+      { maxRounds: 4, budgetUsd: 1 },
+    );
+
+    const outcome = await runPipeline(RUN_ID, {
+      ...wired.deps,
+      estimates: CHEAP,
+      corroboration: { minEvidence: 8, minDocuments: 2 },
+    });
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.rounds).toBe(2);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "retrieve-r2", "synthesize"]);
+  });
+
+  it("stops reading as soon as corroboration is met", async () => {
+    const wired = harness(
+      { retrieve: () => ok(retrieved([{ documentId: "doc_1" }, { documentId: "doc_2" }])) },
+      { maxRounds: 3, budgetUsd: 1 },
+    );
+
+    const outcome = await runPipeline(RUN_ID, {
+      ...wired.deps,
+      estimates: CHEAP,
+      corroboration: { minEvidence: 2, minDocuments: 2 },
+    });
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.rounds).toBe(1);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize"]);
+  });
+
+  it("records the degrade the plan asked for, and ends degraded", async () => {
+    const wired = harness({
+      plan: () => ok(planned({ source: "rewriter", degrade: degradedWith("plan_degraded") })),
+    });
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("degraded");
+    expect(outcome.value.degraded).toEqual(["plan_degraded"]);
+    expect(degradeReasons(wired.runs)).toEqual(["plan_degraded"]);
+  });
+
+  it("ends failed when no report was produced", async () => {
+    const wired = harness({
+      synthesize: () => ok(synthesized({ outcome: "skipped", hasReport: false })),
+    });
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("failed");
+    expect(outcome.value.hasReport).toBe(false);
+    expect(statusOf(wired.runs)).toBe("failed");
+  });
+
+  it("does not open a round the budget cannot afford, and still reports", async () => {
+    const wired = harness({});
+
+    const outcome = await runPipeline(RUN_ID, {
+      ...wired.deps,
+      estimates: { round: 200_000, query: 100, synthesis: 120_000 },
+    });
+
+    assert.ok(outcome.ok);
+    expect(wired.calls).toEqual(["plan", "synthesize"]);
+    expect(degradeReasons(wired.runs)).toEqual(["budget_no_new_round"]);
+    expect(outcome.value.status).toBe("degraded");
+  });
+
+  it("halves a round's queries when the full width does not fit, and searches the half", async () => {
+    const wired = harness({}, { maxRounds: 1, budgetUsd: 1 });
+
+    const outcome = await runPipeline(RUN_ID, {
+      ...wired.deps,
+      // 820_000 spendable after the report's reserve: three queries at 300_000 do
+      // not fit, one does.
+      estimates: { round: 1_000, query: 300_000, synthesis: 120_000 },
+    });
+
+    assert.ok(outcome.ok);
+    expect(degradeReasons(wired.runs)).toEqual(["budget_query_halved"]);
+    expect(wired.queriesSeen).toHaveLength(1);
+    expect(wired.queriesSeen[0]).toHaveLength(1);
+  });
+
+  it("treats a failed round as a degrade rather than the end of the run", async () => {
+    const wired = harness({
+      retrieve: () => ok(retrieved([], { outcome: "failed", code: "E_FETCH_BLOCKED" })),
+    });
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    expect(degradeReasons(wired.runs)).toEqual(["round_failed"]);
+    // A policy refusal is not retried: one call, then the report.
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize"]);
+    expect(outcome.value.status).toBe("degraded");
+  });
+
+  it("retries a transport failure with the policy's backoff, and says so in the log", async () => {
+    const wired = harness({
+      retrieve: (_round, call) =>
+        call === 1
+          ? ok(retrieved([], { outcome: "failed", code: "E_SEARCH_TIMEOUT" }))
+          : ok(retrieved([{ documentId: "doc_1" }])),
+    });
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("succeeded");
+
+    const events = wired.runs.listEvents(RUN_ID);
+    assert.ok(events.ok);
+    const retries = events.value.flatMap((event) =>
+      event.payload.type === "step.retried" ? [event.payload] : [],
+    );
+
+    expect(retries).toHaveLength(1);
+    expect(retries[0]).toMatchObject({
+      stepId: "retrieve-r1",
+      attempt: 2,
+      retryClass: "transport",
+      delayMs: 500,
+      cause: "E_SEARCH_TIMEOUT",
+    });
+    expect(wired.clock.waits).toEqual([500]);
+    expect(wired.calls.filter((call) => call === "retrieve-r1")).toHaveLength(2);
+  });
+
+  it("retries a semantic failure once, with no wait", async () => {
+    const wired = harness({
+      synthesize: (call) =>
+        call === 1
+          ? ok(synthesized({ outcome: "failed", code: "E_LLM_SCHEMA", hasReport: false }))
+          : ok(synthesized()),
+    });
+
+    const outcome = await runPipeline(RUN_ID, { ...wired.deps, estimates: CHEAP });
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("succeeded");
+    expect(wired.clock.waits).toEqual([]);
+    expect(wired.calls.filter((call) => call === "synthesize")).toHaveLength(2);
+  });
+
+  it("gives up after the transport budget of two retries", async () => {
+    const wired = harness({
+      retrieve: () => ok(retrieved([], { outcome: "failed", code: "E_FETCH_FAILED" })),
+    });
+
+    await runPipeline(RUN_ID, wired.deps);
+
+    // Three attempts: the first, and the two retries the policy allows.
+    expect(wired.calls.filter((call) => call === "retrieve-r1")).toHaveLength(3);
+    expect(wired.clock.waits).toEqual([500, 1000]);
+  });
+
+  it("takes the model slot for the plan and the report, and never for a round", async () => {
+    const wired = harness({});
+    const seen: number[] = [];
+
+    // Wraps the runner from *inside* the scheduler's slot, so a held slot is
+    // visible as one in use while the step runs.
+    const observing: PipelineSteps = {
+      plan: (input) => {
+        seen.push(wired.slots.stats().inUse);
+
+        return wired.deps.steps.plan(input);
+      },
+      retrieve: (input) => {
+        seen.push(wired.slots.stats().inUse);
+
+        return wired.deps.steps.retrieve(input);
+      },
+      synthesize: (input) => {
+        seen.push(wired.slots.stats().inUse);
+
+        return wired.deps.steps.synthesize(input);
+      },
+    };
+
+    const outcome = await runPipeline(RUN_ID, { ...wired.deps, steps: observing });
+
+    assert.ok(outcome.ok);
+    expect(seen).toEqual([1, 0, 1]);
+  });
+
+  it("stops with E_CANCELLED when the run is cancelled while a model call waits for the slot", async () => {
+    const wired = harness({});
+    const held = await wired.slots.acquire();
+    assert.ok(held.ok);
+
+    const controller = new AbortController();
+    const running = runPipeline(RUN_ID, { ...wired.deps, signal: controller.signal });
+
+    controller.abort();
+    const outcome = await running;
+
+    assert.ok(!outcome.ok);
+    expect(outcome.error.code).toBe("E_CANCELLED");
+    expect(statusOf(wired.runs)).toBe("cancelled");
+  });
+
+  it("leaves a finished run alone instead of rewriting its outcome", async () => {
+    const wired = harness({});
+    const first = await runPipeline(RUN_ID, wired.deps);
+    assert.ok(first.ok);
+
+    const again = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(again.ok);
+    expect(again.value.status).toBe("succeeded");
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize"]);
+  });
+
+  it("reports an unknown run instead of inventing one", async () => {
+    const wired = harness({});
+    const outcome = await runPipeline("run_nobody", wired.deps);
+
+    assert.ok(!outcome.ok);
+    expect(outcome.error.code).toBe("E_STORE_NOT_FOUND");
+  });
+
+  it("surfaces a store that refuses to write the run's own status", async () => {
+    const wired = harness({});
+    const broken: RunStore = {
+      ...wired.runs,
+      appendEvent: (runId, draft) =>
+        draft.payload.type === "run.status"
+          ? err(appError("E_STORE_BUSY", "the database is locked"))
+          : wired.runs.appendEvent(runId, draft),
+    };
+
+    const outcome = await runPipeline(RUN_ID, { ...wired.deps, runs: broken });
+
+    assert.ok(!outcome.ok);
+    expect(outcome.error.code).toBe("E_STORE_BUSY");
+    // The run never started: nothing was planned.
+    expect(wired.calls).toEqual([]);
+  });
+});

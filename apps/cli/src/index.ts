@@ -4,14 +4,20 @@ import { join, resolve } from "node:path";
 import {
   APP_NAME,
   APP_VERSION,
+  MODEL_SLOTS,
   appError,
   createBraveSearchPort,
   createCassetteCollector,
+  createLlmFromConfig,
   createLiveRetrieval,
   createLogger,
+  createPipelineSteps,
   createRun,
+  createSemaphore,
+  createSystemClock,
   describeEvent,
   exitCodeFor,
+  exitCodeOfStatus,
   expectedRunOf,
   inspectRun,
   loadConfig,
@@ -19,9 +25,12 @@ import {
   migrateDatabase,
   newRunId,
   openCassetteStore,
+  openSqliteEvidenceStore,
   openSqliteRunStore,
+  openSqliteStepOutputStore,
   readConfigFile,
   recordRetrieval,
+  runPipeline,
   searchKeyOf,
   sha256Hex,
 } from "@msa/core";
@@ -35,6 +44,8 @@ import type {
   SqliteRunStore,
 } from "@msa/core";
 
+import { watchRunEvents } from "./progress.js";
+
 const DEFAULT_CONFIG_PATH = "msa.config.json";
 const DATABASE_FILE_NAME = "msa.sqlite";
 
@@ -47,9 +58,18 @@ const USAGE = [
   "  config show            print the effective configuration",
   "  db migrate             create or upgrade the run database",
   "  run create --question  create a run and print its id",
+  "  run start --question   create a run, run it to a report, and stream its events",
   "  inspect <run-id>        print a run's status and event timeline",
   "  search --query <text>   search the web and print the hits as JSON",
   "  eval record             run one question live and write a cassette",
+  "",
+  "exit codes:",
+  "  0  the run succeeded — with or without degrades; a degraded run is a success",
+  "  1  the run failed, or the program hit an unexpected error",
+  "  2  the input was refused before a run started",
+  "  3  the run stopped: the budget could not pay for the next step",
+  "  4  the run was cancelled",
+  "  5  a source refused us (robots.txt, size, media type)",
   "",
   "options:",
   "  -h, --help             show this help",
@@ -190,7 +210,7 @@ function runLogger(config: Config, runId: string): Logger {
  */
 async function withStore(
   values: Values,
-  work: (store: SqliteRunStore, config: Config) => number,
+  work: (store: SqliteRunStore, config: Config) => number | Promise<number>,
 ): Promise<number> {
   const loaded = await effectiveConfig(values);
   if (!loaded.ok) {
@@ -203,7 +223,7 @@ async function withStore(
   }
 
   try {
-    return work(opened.value, loaded.value);
+    return await work(opened.value, loaded.value);
   } finally {
     opened.value.close();
   }
@@ -270,6 +290,122 @@ async function createRunCommand(values: Values): Promise<number> {
     process.stdout.write(`${run.id}\n`);
 
     return 0;
+  });
+}
+
+/**
+ * The whole loop, in one command: create the run, run the pipeline, stream what it
+ * does, and exit on what it became.
+ *
+ * The first line on stdout is `run <id>` and it is written before any work starts,
+ * so an operator (or a script) knows which run to inspect while it is still
+ * running. Everything after it is the run's own log: sentences on a terminal, JSON
+ * lines in a pipe. The exit code is the terminal status's, not the process's mood:
+ * `degraded` is a success and exits 0 (ADR-0012).
+ */
+async function runStartCommand(values: Values): Promise<number> {
+  const question = typeof values["question"] === "string" ? values["question"].trim() : "";
+  if (question === "") {
+    return report(appError("E_INPUT_INVALID_VALUE", "run start needs --question", { field: "question" }));
+  }
+
+  return withStore(values, async (store, config) => {
+    // The key is checked before a run exists: a machine without one fails here, not
+    // three steps into a paid run.
+    const key = searchKeyOf(config);
+    if (!key.ok) {
+      return report(key.error);
+    }
+
+    const llm = createLlmFromConfig(config);
+    if (!llm.ok) {
+      return report(llm.error);
+    }
+
+    const path = databasePath(values, config);
+    const outputs = openSqliteStepOutputStore(path);
+    if (!outputs.ok) {
+      return report(outputs.error);
+    }
+
+    const evidence = openSqliteEvidenceStore(path);
+    if (!evidence.ok) {
+      outputs.value.close();
+
+      return report(evidence.error);
+    }
+
+    try {
+      const clock = createSystemClock();
+      const retrieval = createLiveRetrieval({ apiKey: key.value, store: evidence.value, clock });
+      const steps = createPipelineSteps({
+        runs: store,
+        outputs: outputs.value,
+        retrieval,
+        llm: llm.value,
+        clock,
+        config,
+      });
+      if (!steps.ok) {
+        return report(steps.error);
+      }
+
+      const slots = createSemaphore(MODEL_SLOTS);
+      if (!slots.ok) {
+        return report(slots.error);
+      }
+
+      const created = createRun(
+        { store, now: () => clock.now(), newRunId },
+        { question, budgetUsd: config.budgetUsd },
+      );
+      if (!created.ok) {
+        return report(created.error);
+      }
+
+      const runId = created.value.run.id;
+      const tty = process.stdout.isTTY === true;
+      process.stdout.write(`run ${runId}\n`);
+
+      const watcher = watchRunEvents(store, runId, {
+        tty,
+        write: (chunk) => {
+          process.stdout.write(chunk);
+        },
+      });
+
+      let ran: Awaited<ReturnType<typeof runPipeline>>;
+      try {
+        ran = await runPipeline(runId, { runs: store, clock, steps: steps.value, llmSlots: slots.value });
+      } finally {
+        watcher.stop();
+        // The last events land after the pipeline's last await, so the tail is
+        // printed here rather than waited for by the timer.
+        watcher.drain();
+      }
+
+      if (!ran.ok) {
+        return report(ran.error);
+      }
+
+      if (tty) {
+        process.stdout.write(
+          `status ${ran.value.status}  rounds ${String(ran.value.rounds)}  degraded ${String(ran.value.degraded.length)}\n`,
+        );
+      }
+
+      runLogger(config, runId).info("run.finished", {
+        event: "run.finished",
+        status: ran.value.status,
+        rounds: String(ran.value.rounds),
+        degraded: String(ran.value.degraded.length),
+      });
+
+      return exitCodeOfStatus(ran.value.status);
+    } finally {
+      evidence.value.close();
+      outputs.value.close();
+    }
   });
 }
 
@@ -445,7 +581,14 @@ async function main(argv: readonly string[]): Promise<number> {
     case "db":
       return argument === "migrate" ? migrateDb(values) : unknownCommand();
     case "run":
-      return argument === "create" ? createRunCommand(values) : unknownCommand();
+      switch (argument) {
+        case "create":
+          return createRunCommand(values);
+        case "start":
+          return runStartCommand(values);
+        default:
+          return unknownCommand();
+      }
     case "search":
       return searchCommand(values);
     case "eval":
