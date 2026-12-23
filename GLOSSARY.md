@@ -37,8 +37,28 @@ _Avoid_: Iteration, Loop, Pass
 _Avoid_: Expansion, Paraphrase, Reformulation
 
 **Degrade**:
-触及 Budget 上限时的确定性收缩策略，表现为减少轮次或检索源，而不是中断 Run。
+触及 Budget 上限时的确定性收缩策略，表现为减少轮次或检索源，而不是中断 Run。收缩有固定顺序：先不再开新轮，再把末轮子查询减半，`synthesize` 永不砍（没有它 Run 就没有产物）。每一次收缩记一条 `run.degraded` 事件，报告元数据从事件读它。
 _Avoid_: Fallback, Throttle, Kill switch
+
+**Attempt**:
+一个 Step 的一次执行尝试。重试产生新的 Attempt，Step 本身不变；Step 的终态是 `succeeded` 或 `skipped`，`failed` 只意味着「这一次尝试失败」。
+_Avoid_: Try, Retry, Run, Execution
+
+**Retry Class**:
+由错误码的 `category` 分出的重试档位：transport 指数退避 2 次、semantic 修复重试 1 次、policy / budget / cancel 不重试。表在 `contracts/errors.ts`，不在调度器里另写一份。
+_Avoid_: Retry policy, Backoff strategy, Error level
+
+**Resume**:
+从既有事件日志继续一次 Run：已有 `step.ended` 且 `input_hash` 相同的 Step 短路（不重跑、不重复计费），其余（pending / running）重跑。Step 级 at-least-once——重跑可能重复抓取，但不会重复落 Evidence，也不会重复计费。
+_Avoid_: Restart, Replay, Continue
+
+**Usage**:
+一次模型调用报告的 input / output token 与按价目表折算的成本；记在 `step.ended` 事件里，并把当时的价目版本一起记下——单价会变，事件里存当时的价才可重算。
+_Avoid_: Tokens, Cost, Billing, Spend
+
+**Draft Report**:
+S2 的产物：报告正文加一份元数据（轮次、用到的来源、降级原因、用量与成本）。此时还没有溯源闸门，它的每一句都尚未被核对——`Draft` 是实义，不是谦辞。
+_Avoid_: Report, Output, Answer, Summary
 
 **Fetch Skip**:
 一个没有变成 Evidence 的 URL，带 reason 留下来，且不使 Run 失败。两种来源：策略先拒（SSRF、robots、超预算），或者抓到了却读不下去（404、正文抽不出、与已留页面近似重复）。前者带 error code 便于定位；`over_budget` 与 `near_duplicate` 是运行的决定而非失败，code 为空。`cassette_miss` 只由回放产生：Cassette 里没有这一页。
@@ -81,7 +101,7 @@ _Avoid_: Ranking, Filtering, Scoring
 _Avoid_: Duplicate, Repost, Copy, Clone
 
 **Corroboration**:
-「足够读了多少」的判定：至少 8 条 Evidence 且来自至少 3 份 Document。单个页面被反复引用不算佐证。
+「足够读了多少」的判定：至少 8 条 Evidence 且来自至少 3 份 Document。单个页面被反复引用不算佐证。它同时是**轮次判据**——S2 的一轮检索结束后用它决定还要不要再来一轮，阈值来自 `Run.constraints`，不是散在调度器里的常量。
 _Avoid_: Coverage, Confidence, Trust score
 
 **Document**:
@@ -115,8 +135,12 @@ _Avoid_: Filter, Validator, Fact-check
 ## 交付与约束
 
 **Budget**:
-单个 Run 的成本上限，触顶即 Degrade。
-_Avoid_: Quota, Spend limit
+单个 Run 的成本上限，来自 `Run.constraints.budgetUsd`，触顶即 Degrade。累计用整数微美元，避开「累加几十次再比大小」的浮点漂移；对外仍报 `cost_usd` 六位小数。
+_Avoid_: Quota, Spend limit, Cap
+
+**Run Outcome**:
+一次 Run 结束时落在哪个终态，以及为什么。它是**一次判定**（有报告且无降级 → `succeeded`；有报告但有降级 → `degraded`；没有报告 → `failed`；收到取消 → `cancelled`），不是一个散在分支里的副作用；`degraded` 仍是成功，退出码 0。
+_Avoid_: Result, Verdict, Conclusion, Final status
 
 **Report**:
 Run 的交付物，由 Markdown 正文与结构化 Claim / Citation / Evidence 集合共同构成，只有通过 Support Gate 才成立。
@@ -129,6 +153,18 @@ _Avoid_: Fixture, Mock, Snapshot, Recording
 **Replay**:
 用 Cassette 代替网络跑一次 `retrieve`：时钟冻结在 `recordedAt`，URL 与页面全部来自留档，不开 socket、不读密钥。回放与录制用同一套抽取器与选择策略，所以它能红在代码上，而不是红在夹具上。
 _Avoid_: Mock run, Offline mode, Simulation
+
+**Step Output**:
+一个 Step 产出的东西本身（Plan 的查询与大纲、Retrieval、Draft Report），按 `(run_id, step_id)` 存放，带 schema 版本与自己的 hash。事件日志只记它的 hash，不记它的正文——日志回答「发生了什么」，产物回答「算出了什么」。
+_Avoid_: Result, Artifact, Payload, Value
+
+**Report Reserve**:
+`synthesize` 的专用预算，在 `plan` 之后就从可花费余额里划出，后续轮次不能动用。它让「预算触顶」与「必须交出报告」两件事同时成立；连准备金都放不下的 Run 退化为清单式草稿。
+_Avoid_: Buffer, Slack, Emergency fund
+
+**Scripted LLM**:
+`LlmPort` 的一个一等实现：按脚本顺序返回预先写好的响应，并把消费游标写回脚本文件。它记录的是模型响应而不是网页——与 Cassette 同一思路，因此 `kill` 之后再跑一次，读游标就知道有没有重复计费。
+_Avoid_: Mock, Fake, Stub, Dummy
 
 **Regression Set**:
 一组固定的研究问题及其验收断言，用于每次改动后判断 Run 成功率是否回退。每题带 `minEvidence`、`minFetchSuccessRate`、`maxAvgPageBytes`，并额外比对「回放产出的 Evidence 集合是否等于录制时的那一份」；降低下限必须写明 `why`。
