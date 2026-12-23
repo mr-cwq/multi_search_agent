@@ -12,6 +12,9 @@ export interface ErrorFacet {
  * world sees, which is why they live here and not in the domain.
  *
  * Exit codes: 0 ok · 1 internal/unknown · 2 input · 3 budget · 4 cancelled · 5 policy.
+ * One row departs from its category's number on purpose: `E_NO_EVIDENCE` is a
+ * policy outcome of a run, and a run that failed exits 1 (ADR-0012's table), so
+ * the row says 1 rather than 5.
  */
 export const ERROR_REGISTRY: Readonly<Record<AppErrorCode, ErrorFacet>> = {
   E_INPUT_INVALID: { category: "input", retryable: false, httpStatus: 400, exitCode: 2 },
@@ -33,6 +36,10 @@ export const ERROR_REGISTRY: Readonly<Record<AppErrorCode, ErrorFacet>> = {
   // is retryable because the next attempt may well work, and it is not policy
   // because nothing about the URL is refused.
   E_FETCH_FAILED: { category: "transport", retryable: true, httpStatus: 502, exitCode: 1 },
+  // A run that read nothing it can cite. Not retryable — the same rounds at the
+  // same queries would come back with the same nothing — and not an internal
+  // fault, so the run ends `failed` with a reason rather than an apology.
+  E_NO_EVIDENCE: { category: "policy", retryable: false, httpStatus: 422, exitCode: 1 },
   E_BUDGET_EXCEEDED: { category: "budget", retryable: false, httpStatus: 402, exitCode: 3 },
   E_CANCELLED: { category: "cancel", retryable: false, httpStatus: 499, exitCode: 4 },
   E_STORE_SCHEMA_TOO_NEW: { category: "internal", retryable: false, httpStatus: 500, exitCode: 1 },

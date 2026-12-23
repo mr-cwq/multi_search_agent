@@ -73,9 +73,12 @@ export interface SynthesizeCallInput {
   readonly round: number;
   readonly outline: readonly string[];
   readonly upstreamHash: string;
-  /** What the ledger set aside for this call, and what research has left. */
-  readonly reserveMicroUsd: number;
-  readonly spendableMicroUsd: number;
+  /**
+   * Whether the reserve can pay for a model call. The scheduler decides it
+   * (`decideBudget`), because the ledger is the scheduler's; `false` means the
+   * product is the checklist draft, not a failure (ADR-0013).
+   */
+  readonly affordable: boolean;
   readonly signal?: AbortSignal | undefined;
 }
 

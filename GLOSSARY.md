@@ -74,7 +74,7 @@ _Avoid_: Feed, Tail, Live log, Watch endpoint
 _Avoid_: Tokens, Cost, Billing, Spend
 
 **Draft Report**:
-S2 的产物：报告正文加一份元数据（轮次、用到的来源、降级原因、用量与成本）。此时还没有溯源闸门，它的每一句都尚未被核对——`Draft` 是实义，不是谦辞。
+S2 的产物：`sections` 加由它们拼出的 `body`，再加一份元数据（轮次、来源 URL、降级原因、分段 usage、`cost_usd`、`pricingVersion`、`model`）。`sections` 是 S3 逐句核对的锚点；此时还没有溯源闸门，它的每一句都尚未被核对——`Draft` 是实义，不是谦辞。
 _Avoid_: Report, Output, Answer, Summary
 
 **Fetch Skip**:

@@ -9,6 +9,7 @@ import type {
   PlanCallResult,
   PipelineSteps,
   RetrieveCallResult,
+  SynthesizeCallInput,
   SynthesizeCallResult,
 } from "../src/application/pipeline-steps.js";
 import { createSemaphore } from "../src/application/semaphore.js";
@@ -43,6 +44,8 @@ interface RunnerScript {
   plan?(call: number): Result<PlanCallResult, AppError>;
   retrieve?(round: number, call: number): Result<RetrieveCallResult, AppError>;
   synthesize?(call: number): Result<SynthesizeCallResult, AppError>;
+  /** What the report's `step.ended` claims it cost, so an overrun can be settled. */
+  readonly reportCostMicroUsd?: number;
 }
 
 interface Harness {
@@ -53,6 +56,8 @@ interface Harness {
   readonly deps: PipelineDeps;
   readonly calls: string[];
   readonly queriesSeen: (readonly string[])[];
+  /** What the scheduler told the report step, so the budget decision is observable. */
+  readonly synthInputs: readonly SynthesizeCallInput[];
 }
 
 const NO_DEGRADE: RunDegradedPayload | null = null;
@@ -66,6 +71,7 @@ function writeStep(
   attempt: number,
   code: AppErrorCode | null,
   at: number,
+  usageMicroUsd?: number,
 ): void {
   const snapshot = runs.getRun(RUN_ID);
   assert.ok(snapshot.ok);
@@ -106,6 +112,9 @@ function writeStep(
       outcome,
       attempts: attempt,
       ...(code === null ? {} : { code }),
+      ...(usageMicroUsd === undefined
+        ? {}
+        : { usage: { inputTokens: 0, outputTokens: 0, microUsd: usageMicroUsd }, pricingVersion: "test" }),
     },
   });
   assert.ok(ended.ok);
@@ -120,6 +129,7 @@ function harness(
   const clock = createFakeClock();
   const calls: string[] = [];
   const queriesSeen: (readonly string[])[] = [];
+  const synthInputs: SynthesizeCallInput[] = [];
 
   const run: Run = {
     id: RUN_ID,
@@ -190,9 +200,10 @@ function harness(
       return Promise.resolve(numbered(answered, attempt));
     },
 
-    synthesize: () => {
+    synthesize: (input) => {
       synthCalls += 1;
       calls.push("synthesize");
+      synthInputs.push({ ...input });
       const answered = script.synthesize?.(synthCalls) ?? ok(synthesized());
       const attempt = attemptOf("synthesize");
       writeStep(
@@ -203,6 +214,7 @@ function harness(
         attempt,
         answered.ok ? answered.value.code : answered.error.code,
         clock.now(),
+        script.reportCostMicroUsd,
       );
 
       return Promise.resolve(numbered(answered, attempt));
@@ -218,6 +230,7 @@ function harness(
     slots: slots.value,
     calls,
     queriesSeen,
+    synthInputs,
     deps: { runs, clock, steps, llmSlots: slots.value, ...overrides },
   };
 }
@@ -363,6 +376,45 @@ describe("the pipeline", () => {
     assert.ok(outcome.ok);
     expect(outcome.value.rounds).toBe(2);
     expect(wired.calls).toEqual(["plan", "retrieve-r1", "retrieve-r2", "synthesize"]);
+  });
+
+  it("tells the report step whether its reserve can pay at all", async () => {
+    // A budget of one thousand micro dollars cannot hold a report reserve of 1.5x900,
+    // so `carveReserve` sets it aside as zero and the report is the checklist.
+    const wired = harness({}, { maxRounds: 1, budgetUsd: 0.001 });
+
+    const outcome = await runPipeline(RUN_ID, {
+      ...wired.deps,
+      estimates: { round: 100, query: 10, synthesis: 900 },
+    });
+
+    assert.ok(outcome.ok);
+    expect(wired.synthInputs).toHaveLength(1);
+    expect(wired.synthInputs[0]?.affordable).toBe(false);
+  });
+
+  it("settles the report against its reserve and records what it cost beyond it", async () => {
+    // Reserve is 1.5 x 1_000 = 1_500; the report claims 2_000.
+    const wired = harness({ reportCostMicroUsd: 2_000 });
+
+    const outcome = await runPipeline(RUN_ID, { ...wired.deps, estimates: CHEAP });
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("degraded");
+    expect(degradeReasons(wired.runs)).toContain("budget_overrun");
+    // The overrun is charged, not absorbed: the log says what was really spent,
+    // and the report was asked for only once.
+    expect(wired.calls.filter((call) => call === "synthesize")).toHaveLength(1);
+  });
+
+  it("records a report that fitted its reserve without calling it an overrun", async () => {
+    const wired = harness({ reportCostMicroUsd: 1_200 });
+
+    const outcome = await runPipeline(RUN_ID, { ...wired.deps, estimates: CHEAP });
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("succeeded");
+    expect(degradeReasons(wired.runs)).toEqual([]);
   });
 
   it("stops reading as soon as corroboration is met", async () => {

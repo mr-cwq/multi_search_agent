@@ -1,9 +1,4 @@
-import {
-  carveReserve,
-  decideBudget,
-  openBudget,
-  spendableOf,
-} from "../domain/budget.js";
+import { carveReserve, decideBudget, openBudget, settleSynthesis } from "../domain/budget.js";
 import type { BudgetLedger } from "../domain/budget.js";
 import { corroborationOf } from "../domain/corroboration.js";
 import type { CorroborationRequirement, DocumentedItem } from "../domain/corroboration.js";
@@ -450,6 +445,14 @@ export async function runPipeline(
   // ── the report ──────────────────────────────────────────────────────────────
   ledger = log.refold(ledger);
 
+  // Whether the reserve can pay for a call is the ledger's question, not the
+  // step's: a step that decided it would be a second budget. A `stop` here is not
+  // a failure — it is the checklist draft ADR-0013 keeps for exactly this case.
+  const payForReport = decideBudget(ledger, { kind: "synthesize", costMicroUsd: estimates.synthesis });
+  if (!payForReport.ok) {
+    return fail(payForReport);
+  }
+
   const synthesized = await retrying(() =>
     attempt(
       () =>
@@ -458,8 +461,7 @@ export async function runPipeline(
           round: Math.max(state.rounds, 1),
           outline: plan.outline,
           upstreamHash,
-          reserveMicroUsd: ledger.reserveMicroUsd,
-          spendableMicroUsd: spendableOf(ledger),
+          affordable: payForReport.value.kind === "proceed",
           signal,
         }),
       true,
@@ -472,6 +474,27 @@ export async function runPipeline(
   const reported = record(synthesized.value.degrade);
   if (!reported.ok) {
     return reported;
+  }
+
+  // The reserve is an estimate (ADR-0013). Settling it against what the report
+  // actually cost is how an overrun becomes a recorded fact instead of a silently
+  // negative balance: the difference comes out of the spendable side, and the log
+  // says so.
+  const afterReport = log.refold(ledger);
+  const reportSpend = afterReport.spentMicroUsd - ledger.spentMicroUsd;
+  const reserved = ledger.reserveMicroUsd;
+  const settled = settleSynthesis(ledger, reportSpend);
+  ledger = settled.ledger;
+
+  if (settled.overrunMicroUsd > 0) {
+    const noted = degradeWith(
+      "budget_overrun",
+      Math.max(state.rounds, 1),
+      `the report cost ${String(settled.overrunMicroUsd)} micro dollars more than the ${String(reserved)} it had reserved`,
+    );
+    if (!noted.ok) {
+      return noted;
+    }
   }
 
   // The status is not read off the step here: `outcomeOf` is the one judge, and it

@@ -100,3 +100,6 @@ export * from "./application/pipeline.js";
 export * from "./application/plan-step.js";
 export * from "./adapters/wiring/pipeline.js";
 export * from "./domain/outcome.js";
+export * from "./domain/report.js";
+export * from "./contracts/report.js";
+export * from "./application/synthesize-step.js";
