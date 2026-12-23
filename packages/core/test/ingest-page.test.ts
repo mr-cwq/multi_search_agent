@@ -46,9 +46,9 @@ const PAGE: FetchedPage = {
 };
 
 function spansOf(blocks: readonly string[]) {
-  const { text, blocks: composed } = composeBlocks(blocks);
+  const composed = composeBlocks(blocks);
 
-  return { text, spans: chunkBlocks(text, composed) };
+  return { text: composed.text, spans: chunkBlocks(composed) };
 }
 
 describe("chunking", () => {

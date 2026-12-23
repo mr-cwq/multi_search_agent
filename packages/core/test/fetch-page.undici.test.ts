@@ -3,19 +3,17 @@ import assert from "node:assert/strict";
 import { describe, it } from "vitest";
 
 import { fetchPage } from "../src/application/fetch-page.js";
-import { resolveTarget } from "../src/application/resolve-target.js";
 import { DEFAULT_MAX_REDIRECTS, createUndiciFetchPort } from "../src/adapters/http/undici-fetch-port.js";
 import type { AppError } from "../src/domain/errors.js";
 import { fetchSkipOf } from "../src/domain/fetch-skip.js";
 import { ok } from "../src/domain/result.js";
 import type { Result } from "../src/domain/result.js";
-import type { FetchPort, FetchTarget } from "../src/ports/fetch.js";
-import type { Resolver } from "../src/ports/resolver.js";
+import type { FetchPort } from "../src/ports/fetch.js";
 
 import { FIXTURE, describeFetchContract } from "./support/fetch-contract.js";
 import type { FetchHarness } from "./support/fetch-contract.js";
 import { JUMPS, startFixtureSite } from "./support/fixture-site.js";
-import type { FixtureSite } from "./support/fixture-site.js";
+import { hopResolver, targetFor } from "./support/loopback.js";
 
 /**
  * The production adapter, against a real socket on loopback.
@@ -27,47 +25,8 @@ import type { FixtureSite } from "./support/fixture-site.js";
  * behind for the process to hang on.
  */
 
-/** The fixture hosts are literals or stubs; a real DNS query here is a bug. */
-const NO_DNS: Resolver = {
-  resolve: () => {
-    throw new Error("the hop guard asked DNS about a host it should not have resolved");
-  },
-};
-
-function targetFor(site: FixtureSite, path: string, host = "127.0.0.1"): FetchTarget {
-  return {
-    url: `http://${host}:${String(site.port)}${path}`,
-    scheme: "http",
-    host,
-    port: site.port,
-    addresses: ["127.0.0.1"],
-  };
-}
-
-/**
- * The real hop guard, plus one concession: the fixture's own port is trusted,
- * because `checkTargetUrl` only lets 80 and 443 through and the site cannot
- * hold either on a test machine. Everything else goes through the real checks —
- * `127.0.0.1:8080`, `169.254.169.254` and `file:` are refused by the code under
- * test, not by the stub.
- */
-function hopResolver(site: FixtureSite): (url: string) => Promise<Result<FetchTarget, AppError>> {
-  return async (url) => {
-    const parsed = new URL(url);
-
-    if (parsed.port === String(site.port) && parsed.protocol === "http:") {
-      return ok({
-        url,
-        scheme: "http",
-        host: parsed.hostname,
-        port: site.port,
-        addresses: ["127.0.0.1"],
-      });
-    }
-
-    return resolveTarget(NO_DNS, url);
-  };
-}
+// The target builder and the hop guard live in `support/loopback.ts`, shared with
+// the ingest suite: both need the fixture port trusted and nothing else.
 
 /** Counts what the fetch cost, the way ticket 04's cases expect to read it. */
 function counted(inner: FetchPort): {

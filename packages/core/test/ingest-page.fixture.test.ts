@@ -2,24 +2,23 @@ import { describe, expect, it } from "vitest";
 
 import { fetchPage } from "../src/application/fetch-page.js";
 import { ingestPage } from "../src/application/ingest-page.js";
-import { resolveTarget } from "../src/application/resolve-target.js";
 import { createReadabilityExtractor } from "../src/adapters/extract/readability-extractor.js";
 import { createUndiciFetchPort } from "../src/adapters/http/undici-fetch-port.js";
 import { sha256Hex } from "../src/adapters/ids/hash.js";
 import { isAnchored } from "../src/domain/passage.js";
-import { closeMarker, neutralizeMarkers, openMarker, wrapUntrusted } from "../src/domain/untrusted.js";import { ok } from "../src/domain/result.js";
-import type { AppError } from "../src/domain/errors.js";
-import type { Result } from "../src/domain/result.js";
-import type { FetchPort, FetchTarget } from "../src/ports/fetch.js";
-import type { Resolver } from "../src/ports/resolver.js";
+import {
+  closeMarker,
+  neutralizeMarkers,
+  openMarker,
+  wrapUntrusted,
+} from "../src/domain/untrusted.js";
+import type { FetchPort } from "../src/ports/fetch.js";
 import type { PageExtractor } from "../src/ports/extract.js";
 
 import { startFixtureSite } from "./support/fixture-site.js";
-import type { FixtureSite } from "./support/fixture-site.js";
-import {
-  PAGE_FIXTURE_NAMES,
-  loadExpectation,
-} from "./support/page-fixtures.js";
+import { hopResolver, targetFor } from "./support/loopback.js";
+import { countOccurrences } from "./support/occurrences.js";
+import { PAGE_FIXTURE_NAMES, loadExpectation } from "./support/page-fixtures.js";
 import type { PageExpectation } from "./support/page-fixtures.js";
 
 /**
@@ -32,49 +31,6 @@ import type { PageExpectation } from "./support/page-fixtures.js";
  * fetch gate also asserts that the extractor was never called — the ordering is
  * part of what is being tested, not an implementation detail.
  */
-
-const NO_DNS: Resolver = {
-  resolve: () => {
-    throw new Error("the hop guard asked DNS about a host it should not have resolved");
-  },
-};
-
-function count(haystack: string, needle: string): number {
-  return haystack.split(needle).length - 1;
-}
-
-function targetFor(site: FixtureSite, path: string): FetchTarget {
-  return {
-    url: `http://127.0.0.1:${String(site.port)}${path}`,
-    scheme: "http",
-    host: "127.0.0.1",
-    port: site.port,
-    addresses: ["127.0.0.1"],
-  };
-}
-
-/**
- * The site's own port is trusted — `checkTargetUrl` only allows 80 and 443, and a
- * test machine cannot hold either. Every redirect the fixtures send elsewhere
- * goes through the real guard.
- */
-function hopResolver(site: FixtureSite): (url: string) => Promise<Result<FetchTarget, AppError>> {
-  return async (url) => {
-    const parsed = new URL(url);
-
-    if (parsed.protocol === "http:" && parsed.port === String(site.port)) {
-      return ok({
-        url,
-        scheme: "http",
-        host: parsed.hostname,
-        port: site.port,
-        addresses: ["127.0.0.1"],
-      });
-    }
-
-    return resolveTarget(NO_DNS, url);
-  };
-}
 
 /** Counts calls so a case can prove extraction never ran on a refused page. */
 function countedExtractor(inner: PageExtractor): { extractor: PageExtractor; calls: () => number } {
@@ -160,8 +116,8 @@ describe("ingest fixtures", () => {
           const nonce = "0123456789abcdef";
           const wrapped = wrapUntrusted(text, nonce);
 
-          expect(count(wrapped, "<<<")).toBe(2);
-          expect(count(wrapped, nonce)).toBe(2);
+          expect(countOccurrences(wrapped, "<<<")).toBe(2);
+          expect(countOccurrences(wrapped, nonce)).toBe(2);
 
           const open = wrapped.indexOf(openMarker(nonce));
           const close = wrapped.indexOf(closeMarker(nonce));

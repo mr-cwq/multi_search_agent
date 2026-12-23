@@ -69,8 +69,8 @@ export function ingestPage(
     return err(noArticle(page.url, page.charset));
   }
 
-  const { text, blocks } = composeBlocks(article.blocks);
-  const spans = chunkBlocks(text, blocks, policy);
+  const composed = composeBlocks(article.blocks);
+  const spans = chunkBlocks(composed, policy);
 
   if (spans.length === 0) {
     return err(noArticle(page.url, page.charset));
@@ -86,7 +86,7 @@ export function ingestPage(
   return ok({
     url: page.url,
     title: article.title,
-    text,
+    text: composed.text,
     htmlHash: deps.hash(page.text),
     charset: page.charset,
     bytes: page.bytes,

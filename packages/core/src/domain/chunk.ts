@@ -38,6 +38,16 @@ export interface TextSpan {
   readonly quote: string;
 }
 
+/**
+ * The document text together with the blocks it was built from. One value, not
+ * two, because the offsets in `blocks` are only meaningful in *that* `text`:
+ * handing them around separately invites a pair that never met.
+ */
+export interface ComposedText {
+  readonly text: string;
+  readonly blocks: readonly TextBlock[];
+}
+
 /** Sentence-final punctuation that ends a sentence wherever it appears. */
 const CJK_TERMINATORS = new Set(["。", "！", "？", "；", "…", "．"]);
 
@@ -59,10 +69,7 @@ function normalizeBlock(raw: string): string {
  * line, which is what makes a paragraph end findable again later without
  * keeping the HTML around.
  */
-export function composeBlocks(raw: readonly string[]): {
-  readonly text: string;
-  readonly blocks: readonly TextBlock[];
-} {
+export function composeBlocks(raw: readonly string[]): ComposedText {
   const texts = raw.map(normalizeBlock).filter((text) => text !== "");
   const blocks: TextBlock[] = [];
   let offset = 0;
@@ -144,11 +151,8 @@ function sentencesOf(block: TextBlock): readonly TextSpan[] {
  * to quote part of it without quoting half a sentence, and a passage that lies
  * about where it starts is worse than a missing one.
  */
-export function chunkBlocks(
-  text: string,
-  blocks: readonly TextBlock[],
-  policy: ChunkPolicy = {},
-): readonly TextSpan[] {
+export function chunkBlocks(composed: ComposedText, policy: ChunkPolicy = {}): readonly TextSpan[] {
+  const { text, blocks } = composed;
   const minLength = policy.minLength ?? CHUNK_DEFAULTS.minLength;
   const maxLength = policy.maxLength ?? CHUNK_DEFAULTS.maxLength;
   const maxPassages = policy.maxPassages ?? CHUNK_DEFAULTS.maxPassages;
