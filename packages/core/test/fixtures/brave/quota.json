@@ -1,0 +1,9 @@
+{
+  "type": "ErrorResponse",
+  "error": {
+    "code": "RATE_LIMITED",
+    "detail": "Request rate limit exceeded for plan.",
+    "status": 429,
+    "meta": { "component": "rate_limiter" }
+  }
+}

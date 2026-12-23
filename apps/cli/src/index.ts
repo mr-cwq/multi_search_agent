@@ -5,6 +5,7 @@ import {
   APP_NAME,
   APP_VERSION,
   appError,
+  createBraveSearchPort,
   createLogger,
   createRun,
   exitCodeFor,
@@ -15,6 +16,7 @@ import {
   newRunId,
   openSqliteRunStore,
   readConfigFile,
+  searchKeyOf,
 } from "@msa/core";
 import type {
   AppError,
@@ -39,6 +41,7 @@ const USAGE = [
   "  db migrate             create or upgrade the run database",
   "  run create --question  create a run and print its id",
   "  inspect <run-id>        print a run's status and event timeline",
+  "  search --query <text>   search the web and print the hits as JSON",
   "",
   "options:",
   "  -h, --help             show this help",
@@ -46,6 +49,7 @@ const USAGE = [
   "  --config <path>        config file to read (default: msa.config.json)",
   "  --db <path>            database file (default: <data-dir>/msa.sqlite)",
   "  --question <text>      the question a new run researches",
+  "  --query <text>         the query a search sends",
   "  --base-url <url>       LLM endpoint",
   "  --model <name>         model id",
   "  --log-level <level>    debug | info | warn | error",
@@ -75,6 +79,7 @@ function parseCli(argv: readonly string[]) {
       config: { type: "string" },
       db: { type: "string" },
       question: { type: "string" },
+      query: { type: "string" },
       "base-url": { type: "string" },
       model: { type: "string" },
       "log-level": { type: "string" },
@@ -294,6 +299,40 @@ async function inspectCommand(values: Values, runId: string | undefined): Promis
   });
 }
 
+/**
+ * The search half of the spine, and the only command that spends a secret.
+ *
+ * The key is checked before anything else happens, so a machine without one
+ * fails as `E_INPUT_INVALID` with exit 2 and says which variable to set — not as
+ * a 401 from a provider half a second later. What lands on stdout is the hits as
+ * JSON, one document, so it can be piped into `jq` or read by the next stage.
+ */
+async function searchCommand(values: Values): Promise<number> {
+  const query = typeof values["query"] === "string" ? values["query"].trim() : "";
+  if (query === "") {
+    return report(appError("E_INPUT_INVALID_VALUE", "search needs --query", { field: "query" }));
+  }
+
+  const loaded = await effectiveConfig(values);
+  if (!loaded.ok) {
+    return report(loaded.error);
+  }
+
+  const key = searchKeyOf(loaded.value);
+  if (!key.ok) {
+    return report(key.error);
+  }
+
+  const hits = await createBraveSearchPort({ apiKey: key.value }).search(query);
+  if (!hits.ok) {
+    return report(hits.error);
+  }
+
+  process.stdout.write(`${JSON.stringify({ query, hits: hits.value }, null, 2)}\n`);
+
+  return 0;
+}
+
 async function main(argv: readonly string[]): Promise<number> {
   let parsed: ReturnType<typeof parseCli>;
   try {
@@ -333,6 +372,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return argument === "migrate" ? migrateDb(values) : unknownCommand();
     case "run":
       return argument === "create" ? createRunCommand(values) : unknownCommand();
+    case "search":
+      return searchCommand(values);
     case "inspect":
       return inspectCommand(values, argument);
     default:

@@ -12,6 +12,7 @@
   "E_LLM_RATE_LIMIT": { "category": "transport", "retryable": true, "httpStatus": 429, "exitCode": 1 },
   "E_LLM_SCHEMA": { "category": "semantic", "retryable": true, "httpStatus": 502, "exitCode": 1 },
   "E_LLM_TIMEOUT": { "category": "transport", "retryable": true, "httpStatus": 504, "exitCode": 1 },
+  "E_SEARCH_FAILED": { "category": "transport", "retryable": true, "httpStatus": 502, "exitCode": 1 },
   "E_SEARCH_QUOTA": { "category": "transport", "retryable": true, "httpStatus": 429, "exitCode": 1 },
   "E_SEARCH_TIMEOUT": { "category": "transport", "retryable": true, "httpStatus": 504, "exitCode": 1 },
   "E_STORE_BUSY": { "category": "transport", "retryable": true, "httpStatus": 503, "exitCode": 1 },

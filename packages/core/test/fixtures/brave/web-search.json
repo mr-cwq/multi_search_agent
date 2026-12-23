@@ -1,0 +1,37 @@
+{
+  "type": "search",
+  "query": { "original": "node 22 sqlite" },
+  "web": {
+    "type": "search",
+    "family_friendly": true,
+    "results": [
+      {
+        "title": "Node.js v22.5.0 Documentation — node:sqlite",
+        "url": "https://nodejs.org/docs/latest-v22.x/api/sqlite.html",
+        "description": "The node:sqlite module is an add-on for working with SQLite databases. It is available under the node:sqlite specifier and is still experimental.",
+        "page_age": "2024-07-19T00:00:00",
+        "profile": { "name": "Node.js", "long_name": "nodejs.org", "img": "https://imgs.search.brave.com/node.png" },
+        "language": "en",
+        "family_friendly": true
+      },
+      {
+        "title": "SQLite support lands in Node.js 22 — what it means",
+        "url": "https://blog.example.dev/node-22-sqlite/",
+        "description": "Node 22.5.0 ships a built-in SQLite driver. Here is what the API covers, what it does not, and how it compares to better-sqlite3.",
+        "page_age": "2024-08-02T09:30:00Z",
+        "profile": { "name": "example.dev", "long_name": "blog.example.dev", "img": "https://imgs.search.brave.com/example.png" },
+        "language": "en",
+        "family_friendly": true
+      },
+      {
+        "title": "better-sqlite3 — npm",
+        "url": "https://www.npmjs.com/package/better-sqlite3",
+        "description": "The fastest and simplest library for SQLite3 in Node.js. Synchronous API, prepared statements, and no native async wrapper.",
+        "profile": { "name": "npm", "long_name": "npmjs.com", "img": "https://imgs.search.brave.com/npm.png" },
+        "language": "en",
+        "family_friendly": true
+      }
+    ]
+  },
+  "mixed": { "type": "mixed", "main": [] }
+}

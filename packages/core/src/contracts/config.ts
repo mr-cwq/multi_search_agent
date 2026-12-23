@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+import { appError } from "../domain/errors.js";
+import type { AppError } from "../domain/errors.js";
+import { err, ok } from "../domain/result.js";
+import type { Result } from "../domain/result.js";
+
 export const LOG_LEVELS = ["debug", "info", "warn", "error"] as const;
 
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -64,3 +69,30 @@ export const ConfigSchema = z
     apiKey: z.string().min(1).nullable(),
   })
   .strict() satisfies z.ZodType<Config>;
+
+/** The environment variable the search key arrives in. */
+export const API_KEY_ENV = "MSA_API_KEY";
+
+/**
+ * The key a search cannot run without, or the input error that says so.
+ *
+ * v0.1.0 has one secret, `MSA_API_KEY`, and it is the search provider's key: the
+ * only thing a run does with the outside world before S2 adds a model. When a
+ * second secret arrives this becomes a per-consumer lookup, so every caller
+ * already asks through a function instead of reading `config.apiKey` itself.
+ *
+ * The message names the variable and never the value — this string can end up in
+ * a log line or a terminal, and a key that leaks into either is a key to rotate.
+ */
+export function searchKeyOf(config: Config): Result<string, AppError> {
+  if (config.apiKey === null) {
+    return err(
+      appError("E_INPUT_INVALID", `search needs a provider key: set ${API_KEY_ENV}`, {
+        reason: "missing_secret",
+        env: API_KEY_ENV,
+      }),
+    );
+  }
+
+  return ok(config.apiKey);
+}

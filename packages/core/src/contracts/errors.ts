@@ -22,6 +22,10 @@ export const ERROR_REGISTRY: Readonly<Record<AppErrorCode, ErrorFacet>> = {
   E_LLM_SCHEMA: { category: "semantic", retryable: true, httpStatus: 502, exitCode: 1 },
   E_SEARCH_TIMEOUT: { category: "transport", retryable: true, httpStatus: 504, exitCode: 1 },
   E_SEARCH_QUOTA: { category: "transport", retryable: true, httpStatus: 429, exitCode: 1 },
+  // A search that came back wrong rather than empty: 5xx, a rejected key, a
+  // body that is not the JSON the adapter expects. Retryable, because none of
+  // those say the question was bad.
+  E_SEARCH_FAILED: { category: "transport", retryable: true, httpStatus: 502, exitCode: 1 },
   E_FETCH_TIMEOUT: { category: "transport", retryable: true, httpStatus: 504, exitCode: 1 },
   E_FETCH_TOO_LARGE: { category: "policy", retryable: false, httpStatus: 413, exitCode: 5 },
   E_FETCH_BLOCKED: { category: "policy", retryable: false, httpStatus: 403, exitCode: 5 },
