@@ -32,10 +32,16 @@ export const RUN_TRANSITIONS: Readonly<Record<RunStatus, readonly RunStatus[]>> 
  * `failed` is the end of an *attempt*, not of the step, so a step that failed
  * may wait for another attempt. Nothing else rewinds: `succeeded` and `skipped`
  * stay terminal, and no status may go back to running from a finished one.
+ *
+ * `running → skipped` exists because a round can only learn that it produced
+ * nothing by running: a first round is entered expecting to fetch, and every one
+ * of its candidates may be skipped instead (ADR-0012 makes that `skipped`, not
+ * `failed`). The `pending → skipped` edge that was there first covers the round a
+ * budget decision declined to start at all.
  */
 export const STEP_TRANSITIONS: Readonly<Record<StepStatus, readonly StepStatus[]>> = {
   pending: ["running", "skipped"],
-  running: ["succeeded", "failed"],
+  running: ["succeeded", "failed", "skipped"],
   succeeded: [],
   failed: ["pending"],
   skipped: [],

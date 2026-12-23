@@ -39,7 +39,7 @@ export function stepFixture(overrides: Partial<Step> = {}): Step {
   return {
     id: "step_01",
     runId: RUN.id,
-    kind: "search",
+    kind: "retrieve",
     inputHash: "sha256:abc",
     status: "pending",
     attempts: 0,
@@ -332,7 +332,7 @@ export const RUN_STORE_CONTRACT_CASES: readonly RunStoreContractCase[] = [
 
       assert.equal(running?.status, "running", "the step moved");
       assert.equal(running?.attempts, 1, "the attempt was recorded");
-      assert.equal(running?.kind, "search", "the rest of the step is unchanged");
+      assert.equal(running?.kind, "retrieve", "the rest of the step is unchanged");
       assert.equal(expectOk(store.listEvents(RUN.id), "listEvents").length, 3, "both step facts are in the run log");
     },
   },

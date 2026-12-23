@@ -57,8 +57,13 @@ _Avoid_: Try, Retry, Run, Execution
 _Avoid_: Retry policy, Backoff strategy, Error level
 
 **Resume**:
-从既有事件日志继续一次 Run：已有 `step.ended` 且 `input_hash` 相同的 Step 短路（不重跑、不重复计费），其余（pending / running）重跑。Step 级 at-least-once——重跑可能重复抓取，但不会重复落 Evidence，也不会重复计费。
+从既有事件日志继续一次 Run：已有 `step.ended` 且 `input_hash` 相同的 Step 短路（不重跑、不重复计费），其余重跑。Step 级 at-least-once——重跑可能重复抓取，但不会重复落 Evidence，也不会重复计费。
+重跑不是「再调一次」就够：`pending` 可以直接跑（`step.retried` 已经把这一次尝试算好）；`running` 说明日志里还有一个失去主人的尝试，resume 必须先以 `step.ended{failed}` 收掉它、再 `step.retried` 回到 `pending`，才能重跑——Step 自己不会接管 in-flight 的轮次（否则两个 worker 会同时抓、同时计费、同时写产物）。`failed` 但还没有 `step.retried` 的 Step 同样不会被跑：重试是策略的决定，不是执行的副产品。
 _Avoid_: Restart, Replay, Continue
+
+**Step Key**:
+一个 Step 的身份，由两样东西构成：`step_id` 是 `kind` 加轮次（`retrieve-r1`；无轮次的 kind 就是 kind 本身），`input_hash` 是把「kind + 上游产物的 hash + 轮次 + 静态参数」规范化后取的 hash——一条 Merkle 链，上游一变下游的身份就跟着变。轮次必须进 hash：同一个 Run 里两轮参数完全一样时，它们是两个 Step，否则第二轮的 `input_hash` 会撞上第一轮而被 `resume` 误判为已完成。反过来，`step_id` 相同而 `input_hash` 不同是错误，不是新的一轮。
+_Avoid_: Step id, Cache key, Fingerprint
 
 **Usage**:
 一次模型调用报告的 input / output token 与按价目表折算的成本；记在 `step.ended` 事件里，并把当时的价目版本一起记下——单价会变，事件里存当时的价才可重算。

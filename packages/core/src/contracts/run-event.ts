@@ -68,6 +68,7 @@ export const StepEndedPayloadSchema = z
     usage: UsageSchema.optional(),
     outputHash: z.string().min(1).optional(),
     pricingVersion: z.string().min(1).optional(),
+    detail: z.string().min(1).optional(),
   })
   .strict() satisfies z.ZodType<StepEndedPayload>;
 

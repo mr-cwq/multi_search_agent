@@ -41,6 +41,14 @@ describe("step status machine", () => {
     expect(STEP_TRANSITIONS.skipped).toEqual([]);
   });
 
+  it("allows a round that ran and found nothing to end as skipped", () => {
+    // A round only learns it produced nothing by running, so `skipped` is reachable
+    // from `running` as well as from the pending step a budget declined to start.
+    expect(canTransition("step", "running", "skipped")).toBe(true);
+    expect(canTransition("step", "running", "succeeded")).toBe(true);
+    expect(canTransition("step", "running", "failed")).toBe(true);
+  });
+
   it("lets a failed attempt wait for another one, and nothing else rewind", () => {
     // The single exception, and the reason `failed` is not a terminal step
     // status: what ended is the attempt, not the step (ADR-0007).

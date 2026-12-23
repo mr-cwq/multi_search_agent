@@ -85,6 +85,13 @@ export interface StepEndedPayload {
   readonly outputHash?: string | undefined;
   /** Which price list the micro dollars were computed from. */
   readonly pricingVersion?: string | undefined;
+  /**
+   * The sentence a reader needs and a fold does not: what the step did *not* do.
+   * A round whose every candidate was skipped is `skipped`, which is a terminal
+   * state like any other, so the reason it produced nothing has to live here or
+   * live nowhere (ADR-0012).
+   */
+  readonly detail?: string | undefined;
 }
 
 export interface StepRetriedPayload {
