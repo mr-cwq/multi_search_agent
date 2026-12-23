@@ -645,6 +645,41 @@ export const RUN_STORE_CONTRACT_CASES: readonly RunStoreContractCase[] = [
       assert.equal(expectOk(store.getRun(RUN.id), "getRun").steps.length, 24, "every step was materialised");
     },
   },
+  {
+    name: "lists the newest runs first, at most as many as were asked for",
+    run(store) {
+      expectOk(store.createRun(runFixture({ id: "run_old", createdAt: AT })), "createRun run_old");
+      expectOk(store.createRun(runFixture({ id: "run_new", createdAt: AT + 2000 })), "createRun run_new");
+      expectOk(store.createRun(runFixture({ id: "run_mid", createdAt: AT + 1000 })), "createRun run_mid");
+
+      const two = expectOk(store.listRuns(2), "listRuns(2)");
+
+      assert.deepEqual(
+        two.map((snapshot) => snapshot.run.id),
+        ["run_new", "run_mid"],
+        "newest first, and only as many as asked",
+      );
+      assert.equal(two[0]?.run.question, RUN.question, "the snapshot is the whole run, not just its id");
+      assert.equal(two[0]?.lastSeq, 1, "a listed run carries its log position");
+
+      assert.deepEqual(
+        expectOk(store.listRuns(10), "listRuns(10)").map((snapshot) => snapshot.run.id),
+        ["run_new", "run_mid", "run_old"],
+        "a count, not a window: asking for more than there are returns what there is",
+      );
+
+      assert.ok(Object.isFrozen(two[0]), "what a list hands out is frozen like everything else");
+
+      expectErr(store.listRuns(0), "E_INPUT_INVALID_VALUE", "listRuns(0)");
+      expectErr(store.listRuns(1.5), "E_INPUT_INVALID_VALUE", "listRuns(1.5)");
+    },
+  },
+  {
+    name: "lists nothing when there are no runs, rather than failing",
+    run(store) {
+      assert.deepEqual(expectOk(store.listRuns(5), "listRuns(5)"), [], "an empty store lists nothing");
+    },
+  },
 ];
 
 /** Wires the suite into a vitest file for one adapter; `factory` must return a fresh store. */

@@ -4,10 +4,14 @@ import {
   APP_VERSION,
   MetricsRegistry,
   PROMETHEUS_CONTENT_TYPE,
+  createSystemClock,
   httpStatusFor,
   isAppError,
   registerBuildInfo,
 } from "@msa/core";
+import type { Clock, RunStore } from "@msa/core";
+
+import { registerRunRoutes } from "./routes/runs.js";
 
 /** Fastify marks schema failures with a `validation` array; nothing else does. */
 function isValidationFailure(error: unknown): boolean {
@@ -20,14 +24,26 @@ function isValidationFailure(error: unknown): boolean {
 
 export interface ServerOptions {
   /**
+   * Required, not defaulted: an API that quietly opens its own store would answer
+   * questions about a database nobody is writing to, and the mistake would look
+   * exactly like a run that produced nothing.
+   */
+  readonly store: RunStore;
+  /**
    * Defaults to a fresh registry. Passing one in is how a test shows that a
    * duplicate family fails the start instead of quietly overwriting it.
    */
   readonly metrics?: MetricsRegistry;
+  /** Defaults to the system clock; a test passes a fake so a stream costs no seconds. */
+  readonly clock?: Clock;
+  /** How often a silent stream beats, and how often it looks at the log. */
+  readonly watch?: { readonly heartbeatMs?: number; readonly pollMs?: number };
 }
 
-export function buildServer(options: ServerOptions = {}): FastifyInstance {
+export function buildServer(options: ServerOptions): FastifyInstance {
   const metrics = options.metrics ?? new MetricsRegistry();
+  const clock = options.clock ?? createSystemClock();
+  const watch = options.watch ?? {};
   // Registration happens at start on purpose: a clash must fail here, not on the
   // first scrape.
   registerBuildInfo(metrics, { version: APP_VERSION, node: process.version });
@@ -62,6 +78,13 @@ export function buildServer(options: ServerOptions = {}): FastifyInstance {
   server.get("/metrics", (_request, reply) =>
     reply.type(PROMETHEUS_CONTENT_TYPE).send(metrics.render()),
   );
+
+  registerRunRoutes(server, {
+    store: options.store,
+    clock,
+    ...(watch.heartbeatMs === undefined ? {} : { heartbeatMs: watch.heartbeatMs }),
+    ...(watch.pollMs === undefined ? {} : { pollMs: watch.pollMs }),
+  });
 
   return server;
 }

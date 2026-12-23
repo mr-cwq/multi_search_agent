@@ -92,3 +92,4 @@ export * from "./adapters/llm/openai.js";
 export * from "./adapters/llm/scripted.js";
 export * from "./adapters/wiring/llm.js";
 export * from "./application/retrieve-step.js";
+export * from "./application/watch-run.js";

@@ -43,6 +43,16 @@ export interface RunStore {
   listEvents(runId: string): Result<readonly RunEvent[], AppError>;
 
   /**
+   * The most recent runs, newest first, at most `limit` of them.
+   *
+   * A count, not a window: a store with three runs answers `listRuns(10)` with
+   * three. `limit` below 1 is refused rather than read as "no limit" — an empty
+   * answer and an unbounded answer are the two things a caller asking for a list
+   * of runs must never be handed by accident.
+   */
+  listRuns(limit: number): Result<readonly RunSnapshot[], AppError>;
+
+  /**
    * Runs `work` as one unit: everything it wrote is kept when it returns ok and
    * discarded when it returns an error or throws. `work` must be synchronous —
    * an awaiting body would let other writes interleave with the unit.

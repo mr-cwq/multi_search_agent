@@ -135,6 +135,30 @@ export function createMemoryRunStore(): RunStore {
       : ok(deepFreeze([...state.events]));
   }
 
+  function listRuns(limit: number): Result<readonly RunSnapshot[], AppError> {
+    if (!Number.isInteger(limit) || limit < 1) {
+      return err(
+        appError("E_INPUT_INVALID_VALUE", `a run list wants a whole number from 1, got ${String(limit)}`, {
+          limit: String(limit),
+        }),
+      );
+    }
+
+    // Map order is insertion order, so a tie on `createdAt` still has an answer:
+    // the run created later is the newer one.
+    const ordered = [...runs.values()]
+      .map((state, inserted) => ({ state, inserted }))
+      .sort(
+        (left, right) =>
+          right.state.snapshot.run.createdAt - left.state.snapshot.run.createdAt ||
+          right.inserted - left.inserted,
+      )
+      .slice(0, limit)
+      .map(({ state }) => state.snapshot);
+
+    return ok(deepFreeze(ordered));
+  }
+
   function transaction<T>(work: () => Result<T, AppError>): Result<T, AppError> {
     const saved = cloneState(runs);
 
@@ -154,5 +178,5 @@ export function createMemoryRunStore(): RunStore {
     return outcome;
   }
 
-  return { createRun, appendEvent, getRun, listEvents, transaction };
+  return { createRun, appendEvent, getRun, listEvents, listRuns, transaction };
 }

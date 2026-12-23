@@ -123,6 +123,9 @@ function createStore(db: Sqlite.Database): SqliteRunStore {
   const selectEvent = db.prepare(
     "SELECT seq, event_id, at, payload FROM run_events WHERE run_id = ? AND event_id = ?",
   );
+  // `rowid` breaks a tie on `created_at` the same way the memory adapter breaks it
+  // on insertion order, so the two adapters answer a tie identically.
+  const selectRecentRuns = db.prepare("SELECT * FROM runs ORDER BY created_at DESC, rowid DESC LIMIT ?");
   const insertRun = db.prepare(
     `INSERT INTO runs (id, question, status, created_at, max_rounds, budget_usd, last_seq)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -410,6 +413,28 @@ function createStore(db: Sqlite.Database): SqliteRunStore {
     return ok(deepFreeze(events));
   }
 
+  function listRuns(limit: number): Result<readonly RunSnapshot[], AppError> {
+    if (!Number.isInteger(limit) || limit < 1) {
+      return err(
+        appError("E_INPUT_INVALID_VALUE", `a run list wants a whole number from 1, got ${String(limit)}`, {
+          limit: String(limit),
+        }),
+      );
+    }
+
+    const rows = selectRecentRuns.all(limit) as RunRow[];
+    const snapshots = rows.map((row) => {
+      const steps = (selectSteps.all(row.id) as StepRow[]).map((stepRow) => ({
+        ...toStep(stepRow),
+        runId: row.id,
+      }));
+
+      return snapshotOf(row, steps);
+    });
+
+    return ok(deepFreeze(snapshots));
+  }
+
   function transaction<T>(work: () => Result<T, AppError>): Result<T, AppError> {
     if (depth > 0) {
       // Already inside a unit: the caller owns the boundary, so this joins it
@@ -438,6 +463,7 @@ function createStore(db: Sqlite.Database): SqliteRunStore {
     appendEvent,
     getRun,
     listEvents,
+    listRuns,
     transaction,
     close: () => {
       db.close();

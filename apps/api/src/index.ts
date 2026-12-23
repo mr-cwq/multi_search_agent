@@ -1,9 +1,55 @@
-import { APP_NAME } from "@msa/core";
+import { join } from "node:path";
+
+import { APP_NAME, loadConfig, openSqliteRunStore, readConfigFile } from "@msa/core";
+import type { AppError } from "@msa/core";
 
 import { buildServer } from "./server.js";
 
+/**
+ * The API is a reader: it opens the database the CLI writes and answers from it,
+ * with no scheduling and no runs of its own (ADR-0008). Whatever it reports is
+ * what the file says — including "nothing yet", which is the honest answer to a
+ * list the CLI has not filled.
+ */
+
+/** The same two names the CLI uses; an API that looked elsewhere would read nothing. */
+const DEFAULT_CONFIG_PATH = "msa.config.json";
+const DATABASE_FILE_NAME = "msa.sqlite";
+
+function fail(error: AppError): never {
+  process.stderr.write(`${error.code}: ${error.message}\n`);
+  process.exit(1);
+}
+
+// No flags: this process is started by a supervisor, not typed at a prompt, so the
+// environment and the config file are the only two sources it reads.
+const file = await readConfigFile(DEFAULT_CONFIG_PATH, { required: false });
+if (!file.ok) {
+  fail(file.error);
+}
+
+const loaded = loadConfig({ flags: {}, env: process.env, file: file.value });
+if (!loaded.ok) {
+  fail(loaded.error);
+}
+
+const opened = openSqliteRunStore(join(loaded.value.dataDir, DATABASE_FILE_NAME));
+if (!opened.ok) {
+  fail(opened.error);
+}
+
+const server = buildServer({ store: opened.value });
 const port = Number(process.env["PORT"] ?? 3000);
-const server = buildServer();
+
+// A read-only process still owns a WAL: closing the file is what lets the next
+// writer start without recovering a log this process left half-written.
+const shutdown = (): void => {
+  void server.close().then(() => {
+    opened.value.close();
+  });
+};
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
 
 await server.listen({ port, host: "127.0.0.1" });
 process.stdout.write(`${APP_NAME} api listening on http://127.0.0.1:${port}\n`);

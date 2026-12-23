@@ -33,7 +33,8 @@ type Flaw =
   | "no-transaction"
   | "with-delete"
   | "stale-steps"
-  | "dropped-usage";
+  | "dropped-usage"
+  | "sloppy-list";
 
 const FLAWS: readonly Flaw[] = [
   "dropped-create",
@@ -49,6 +50,7 @@ const FLAWS: readonly Flaw[] = [
   "with-delete",
   "stale-steps",
   "dropped-usage",
+  "sloppy-list",
 ];
 
 /** Which sabotage each case must not survive. Every case needs at least one. */
@@ -81,6 +83,8 @@ const SENSITIVITY: Readonly<Record<string, readonly Flaw[]>> = {
   "keeps a degradation in the log without ending the run": ["stale-status"],
   "keeps a heartbeat as a fact about a run that stays where it was": ["stale-status"],
   "refuses a heartbeat whose clocks disagree, whatever the adapter": ["accept-anything"],
+  "lists the newest runs first, at most as many as were asked for": ["sloppy-list"],
+  "lists nothing when there are no runs, rather than failing": ["invented-run"],
 };
 
 function fakeEvent(runId: string, eventId: string, payload: RunEvent["payload"], at = 0): RunEvent {
@@ -122,6 +126,8 @@ function flawedStore(flaw: Flaw): RunStore {
         const found = base.getRun(runId);
         return found.ok ? found : ok({ run: runFixture({ id: runId }), steps: [], lastSeq: 1 });
       };
+      // The list invents too: a reader must not be handed a run that was never written.
+      store.listRuns = () => ok([{ run: runFixture({ id: "run_invented" }), steps: [], lastSeq: 1 }]);
       break;
     }
     case "stale-status": {
@@ -196,6 +202,15 @@ function flawedStore(flaw: Flaw): RunStore {
           steps: found.value.steps.map((step) => ({ ...step, status: "pending" as const })),
           lastSeq: found.value.lastSeq,
         });
+      };
+      break;
+    }
+    case "sloppy-list": {
+      // Ignores the order it promised: the list a caller gets is not the list it asked for.
+      store.listRuns = (limit) => {
+        const listed = base.listRuns(limit);
+
+        return listed.ok ? ok([...listed.value].reverse()) : listed;
       };
       break;
     }

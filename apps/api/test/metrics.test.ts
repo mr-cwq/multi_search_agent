@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 
 import { describe, expect, it } from "vitest";
 
-import { APP_VERSION, MetricsRegistry, registerBuildInfo } from "@msa/core";
+import { APP_VERSION, MetricsRegistry, createMemoryRunStore, registerBuildInfo } from "@msa/core";
 
 import { buildServer } from "../src/server.js";
 import { parsePrometheusText, sampleNames } from "../../../test/support/prometheus-text.js";
 
 describe("GET /metrics", () => {
   it("answers 200 as Prometheus text that the format parser accepts", async () => {
-    const server = buildServer();
+    const server = buildServer({ store: createMemoryRunStore() });
     try {
       const response = await server.inject({ method: "GET", url: "/metrics" });
 
@@ -32,7 +32,7 @@ describe("GET /metrics", () => {
     const metrics = new MetricsRegistry();
     metrics.counter("msa_source_hit_total", "Search hits per source.", ["source"]).inc({ source: "tavily" }, 3);
 
-    const server = buildServer({ metrics });
+    const server = buildServer({ store: createMemoryRunStore(), metrics });
     try {
       const response = await server.inject({ method: "GET", url: "/metrics" });
       const families = parsePrometheusText(response.body);
@@ -51,11 +51,11 @@ describe("GET /metrics", () => {
     const metrics = new MetricsRegistry();
     registerBuildInfo(metrics, { version: "0.0.9", node: "v0.0.0" });
 
-    expect(() => buildServer({ metrics })).toThrow(/msa_build_info/);
+    expect(() => buildServer({ store: createMemoryRunStore(), metrics })).toThrow(/msa_build_info/);
   });
 
   it("names no family that nobody registered", async () => {
-    const server = buildServer();
+    const server = buildServer({ store: createMemoryRunStore() });
     try {
       const response = await server.inject({ method: "GET", url: "/metrics" });
       const families = parsePrometheusText(response.body);

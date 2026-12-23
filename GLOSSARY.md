@@ -65,6 +65,10 @@ _Avoid_: Restart, Replay, Continue
 一个 Step 的身份，由两样东西构成：`step_id` 是 `kind` 加轮次（`retrieve-r1`；无轮次的 kind 就是 kind 本身），`input_hash` 是把「kind + 上游产物的 hash + 轮次 + 静态参数」规范化后取的 hash——一条 Merkle 链，上游一变下游的身份就跟着变。轮次必须进 hash：同一个 Run 里两轮参数完全一样时，它们是两个 Step，否则第二轮的 `input_hash` 会撞上第一轮而被 `resume` 误判为已完成。反过来，`step_id` 相同而 `input_hash` 不同是错误，不是新的一轮。
 _Avoid_: Step id, Cache key, Fingerprint
 
+**Event Stream**:
+一次 Run 的日志以 SSE 形式对外读出的流：每一帧的 `id` 就是事件的 `seq`，因此「流顺序 = 落库顺序」是定义而不是巧合，`Last-Event-ID` 即「从这里接着读」，重连既不会重放也不会漏。终态那一帧照常发出、发完就关流——客户端不该从沉默里推断结局。沉默时每 15 秒一条 `: heartbeat` 注释行；客户端不读就断开，不排队。
+_Avoid_: Feed, Tail, Live log, Watch endpoint
+
 **Usage**:
 一次模型调用报告的 input / output token 与按价目表折算的成本；记在 `step.ended` 事件里，并把当时的价目版本一起记下——单价会变，事件里存当时的价才可重算。
 _Avoid_: Tokens, Cost, Billing, Spend
