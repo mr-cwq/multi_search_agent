@@ -223,4 +223,31 @@ describe("the plan step", () => {
     assert.ok(snapshot.ok);
     expect(snapshot.value.steps[0]?.status).toBe("failed");
   });
+
+  it("hands the model call the run's signal, so a cancel reaches the provider", async () => {
+    const controller = new AbortController();
+    let seen: AbortSignal | undefined;
+    const llm: LlmPort = {
+      complete: (request) => {
+        seen = request.signal;
+        // What an aborted fetch looks like from the port's side.
+        controller.abort();
+
+        return Promise.resolve(err(appError("E_CANCELLED", "the model call was cancelled")));
+      },
+    };
+    const { deps, store } = setup(llm);
+
+    const result = await runPlanStep({ runId: RUN_ID, question: QUESTION, signal: controller.signal }, deps);
+
+    assert.ok(seen !== undefined, "the port was given no signal at all");
+    expect(seen.aborted).toBe(true);
+    assert.ok(result.ok);
+    expect(result.value.outcome).toBe("failed");
+    expect(result.value.code).toBe("E_CANCELLED");
+
+    const snapshot = store.getRun(RUN_ID);
+    assert.ok(snapshot.ok);
+    expect(snapshot.value.steps[0]?.status).toBe("failed");
+  });
 });

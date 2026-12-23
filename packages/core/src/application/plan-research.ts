@@ -34,6 +34,11 @@ export interface PlanResearchDeps {
   readonly llm: LlmPort;
   /** The fallback: what a run searches when no plan survived. */
   readonly rewriter: QueryRewriter;
+  /**
+   * The run was asked to stop. Planning is one model call, so this is the only
+   * way a cancelled run stops paying for the call it already made.
+   */
+  readonly signal?: AbortSignal | undefined;
 }
 
 export interface PlanOutcome {
@@ -131,7 +136,10 @@ export async function planResearch(
   const spent: TokenCounts[] = [];
 
   for (let attempt = 0; attempt <= REPAIR_ATTEMPTS; attempt += 1) {
-    const completion = await deps.llm.complete({ messages });
+    const completion = await deps.llm.complete({
+      messages,
+      ...(deps.signal === undefined ? {} : { signal: deps.signal }),
+    });
 
     if (!completion.ok) {
       // Transport failures belong to the scheduler's retry, and a schema failure

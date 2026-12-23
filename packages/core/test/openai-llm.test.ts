@@ -82,6 +82,37 @@ describe("the openai model adapter", () => {
     }
   });
 
+  it("stops a call in flight when the run is cancelled, and says cancelled rather than timed out", async () => {
+    const controller = new AbortController();
+    const { port: llm } = port(
+      (request) =>
+        new Promise((_resolve, reject) => {
+          // A provider that accepted the request and then went quiet.
+          request.signal?.addEventListener("abort", () => {
+            reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }));
+          });
+        }),
+    );
+
+    const started = Date.now();
+    const pending = llm.complete({
+      messages: [{ role: "user", content: "plan this" }],
+      signal: controller.signal,
+    });
+    setTimeout(() => {
+      controller.abort();
+    }, 10);
+
+    const outcome = await pending;
+
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.error.code).toBe("E_CANCELLED");
+      expect(outcome.error.details?.["reason"]).toBe("cancelled");
+    }
+  });
+
   it("maps an upstream 5xx to a timeout, because the model did not answer", async () => {
     const { port: llm } = port(() => Promise.resolve({ status: 503, text: "{" }));
 

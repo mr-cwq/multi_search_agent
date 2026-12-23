@@ -205,7 +205,13 @@ export async function runPlanStep(
     return running;
   }
 
-  const planned = await planResearch(input.question, deps.research);
+  // The call is the step's only chance to spend money, so the cancel has to reach
+  // it: without this the abort would only be noticed after the model answered.
+  const signal = input.signal ?? deps.signal;
+  const planned = await planResearch(input.question, {
+    ...deps.research,
+    ...(signal === undefined ? {} : { signal }),
+  });
   if (!planned.ok) {
     return end(deps, input.runId, step, {
       outcome: "failed",
