@@ -1,22 +1,16 @@
 import type { AppError } from "../domain/errors.js";
 import type { Result } from "../domain/result.js";
+import type { SearchHit } from "../domain/search-hit.js";
 
 /**
  * The web, asked one question at a time.
  *
  * A search provider is a vendor, and its wire format is the vendor's business:
- * what leaves an adapter is the same four fields whichever engine answered. A
- * hit is a *lead*, not a page — nothing here is trusted, and the URL still has
+ * what leaves an adapter is the same four fields whichever engine answered — the
+ * shape of a hit belongs to the domain ({@link SearchHit}), the act of asking
+ * belongs here. Nothing a Source returns is trusted, and a hit's URL still has
  * to survive the fetch gates before anything is read.
  */
-export interface SearchHit {
-  readonly url: string;
-  readonly title: string;
-  /** The result's description, which is a paraphrase, never a quote. */
-  readonly snippet: string;
-  /** Publication time in epoch milliseconds, or `null` when the engine did not say. */
-  readonly publishedAt: number | null;
-}
 
 export interface SearchOptions {
   /** How many hits to ask for; the provider may return fewer. */

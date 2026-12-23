@@ -5,7 +5,8 @@ import { appError } from "../../domain/errors.js";
 import type { AppError } from "../../domain/errors.js";
 import { err, ok } from "../../domain/result.js";
 import type { Result } from "../../domain/result.js";
-import type { SearchHit, SearchOptions, SearchPort } from "../../ports/search.js";
+import type { SearchHit } from "../../domain/search-hit.js";
+import type { SearchOptions, SearchPort } from "../../ports/search.js";
 
 /**
  * Brave's web search, behind SearchPort.

@@ -33,6 +33,8 @@ export const FETCH_REASONS = [
   "robots_unavailable",
   // The page arrived and had nothing to quote: no prose, or mojibake. S1-09.
   "no_article",
+  // Selection: the URL ranked, but past the number of pages this run fetches. S1-10.
+  "over_budget",
 ] as const;
 
 export type FetchReason = (typeof FETCH_REASONS)[number];

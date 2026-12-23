@@ -26,12 +26,14 @@ describe("the fetch reason vocabulary", () => {
       "robots_disallowed",
       "robots_unavailable",
       "no_article",
+      "over_budget",
     ]);
   });
 
   it("answers what is a reason and what is a typo", () => {
     assert.equal(isFetchSkipReason("private_address"), true);
     assert.equal(isFetchSkipReason("robots_disallowed"), true);
+    assert.equal(isFetchSkipReason("over_budget"), true, "a budget skip is still this URL's record");
     assert.equal(isFetchSkipReason("cancelled"), false, "a cancel is not this URL's fault");
     assert.equal(isFetchSkipReason("denied"), false);
     assert.equal(isFetchSkipReason(""), false);

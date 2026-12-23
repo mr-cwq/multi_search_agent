@@ -8,7 +8,7 @@ import {
 import type { JsonFetch, JsonRequest } from "../src/adapters/search/brave-search.js";
 import type { AppError, AppErrorCode } from "../src/domain/errors.js";
 import type { Result } from "../src/domain/result.js";
-import type { SearchHit } from "../src/ports/search.js";
+import type { SearchHit } from "../src/domain/search-hit.js";
 import { recorded, replay } from "./support/brave-cassette.js";
 
 /**

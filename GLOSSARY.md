@@ -60,6 +60,18 @@ _Avoid_: Snippet, Chunk, Passage, Document
 Source 按查询返回的一条候选结果（URL、标题、摘要、可解析的发布时间），尚未抓取，因此还不是 Evidence。
 _Avoid_: Result, Link, Item, SearchResult
 
+**Source Policy**:
+决定候选如何排序与取舍的规则集合：域名信誉名单与时效权重。它随调用传入，只决定抓什么，不写进 Document 或 Evidence，因此换一份 policy 不改变任何一条已抓到的内容。
+_Avoid_: Ranking config, Weights, Booster
+
+**Selection**:
+从一批 Search Hit 到本次抓取名单的一步：规范化去重、按 Source Policy 排序、截到预算之内。产出是排序后的候选、可抓取的前缀，以及排到预算之外的 `over_budget` Fetch Skip。
+_Avoid_: Ranking, Filtering, Scoring
+
+**Corroboration**:
+「足够读了多少」的判定：至少 8 条 Evidence 且来自至少 3 份 Document。单个页面被反复引用不算佐证。
+_Avoid_: Coverage, Confidence, Trust score
+
 **Document**:
 一次抓取得到的页面正文（规范化文本）。一个 URL 只对应一份 Document，首次抓取即定稿；Evidence 的 quote 与 offset 锚定在它上面，所以它被读回时不必重抓页面。
 _Avoid_: Page, HTML, Content, Body
