@@ -105,5 +105,6 @@ export * from "./adapters/wiring/pipeline.js";
 export * from "./domain/outcome.js";
 export * from "./domain/claim.js";
 export * from "./domain/report.js";
+export * from "./domain/support-gate.js";
 export * from "./contracts/report.js";
 export * from "./application/synthesize-step.js";

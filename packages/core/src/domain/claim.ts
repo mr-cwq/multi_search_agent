@@ -101,8 +101,10 @@ export interface ReportStats {
   readonly claimsTotal: number;
   readonly unsupportedTotal: number;
   /**
-   * Offered citations that resolved, over offered citations. `0` when no claim
-   * offered one — a ratio nobody could compute is not reported as `1`.
+   * Offered citations that resolved, over offered citations. `1` when no claim
+   * offered one: nothing was asked of the store, so nothing failed it — and a ratio
+   * of `0` there would read as a report nobody could check rather than one with
+   * nothing to check.
    */
   readonly citationResolveRatio: number;
   /** Every reason, always all four keys, so a graph does not gain and lose series. */
