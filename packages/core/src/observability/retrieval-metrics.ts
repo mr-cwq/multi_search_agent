@@ -71,6 +71,9 @@ const FAIL_REASON: Readonly<Record<AppErrorCode, SourceFailReason>> = {
   E_FETCH_BLOCKED: "failed",
   E_NO_EVIDENCE: "failed",
   E_NO_SUPPORTED_CLAIM: "failed",
+  // A read that found no report never comes from a query, but the table is total
+  // on purpose: a code without an answer here would make a failure silent.
+  E_REPORT_NOT_FOUND: "failed",
   E_FETCH_FAILED: "failed",
   E_BUDGET_EXCEEDED: "failed",
   E_CANCELLED: "failed",

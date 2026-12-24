@@ -53,6 +53,19 @@ describe("error registry", () => {
     }
   });
 
+  it("tells a missing report apart from a missing run, and calls neither a 500", () => {
+    // The two are related and not the same: a run that exists may have published
+    // nothing yet, and a reader that could not tell those apart would send its
+    // caller looking for a run that was never created.
+    expect(categoryOf("E_REPORT_NOT_FOUND")).toBe("notfound");
+    expect(httpStatusFor("E_REPORT_NOT_FOUND")).toBe(404);
+    expect(isRetryable("E_REPORT_NOT_FOUND")).toBe(false);
+    // Reading is not failing: "nothing published yet" is not the run's verdict (1),
+    // and it is not a bad argument either (2, which is what an unknown id gets).
+    expect(exitCodeFor("E_REPORT_NOT_FOUND")).toBe(1);
+    expect(exitCodeFor("E_STORE_NOT_FOUND")).toBe(2);
+  });
+
   it("reserves 500 for internal faults, so the catch-all cannot swallow a real cause", () => {
     expect(APP_ERROR_CODES.filter((code) => code === "E_INTERNAL")).toHaveLength(1);
     for (const code of APP_ERROR_CODES) {

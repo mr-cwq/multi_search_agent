@@ -45,6 +45,12 @@ export const ERROR_REGISTRY: Readonly<Record<AppErrorCode, ErrorFacet>> = {
   // problem, everything was unsupported is a drafting problem, and a run that
   // reports one as the other sends the reader to the wrong place (ADR-0021).
   E_NO_SUPPORTED_CLAIM: { category: "policy", retryable: false, httpStatus: 422, exitCode: 1 },
+  // A run that exists and published no report — still queued, still running, or
+  // ended without a gate step that succeeded. Not `E_STORE_NOT_FOUND`: the run is
+  // there and the reader typed the right id, so exit 2 ("refused before a run
+  // started") would send it looking for a typo it did not make. Not a 500 either:
+  // "nothing published yet" is an answer, and the message says which state it read.
+  E_REPORT_NOT_FOUND: { category: "notfound", retryable: false, httpStatus: 404, exitCode: 1 },
   E_BUDGET_EXCEEDED: { category: "budget", retryable: false, httpStatus: 402, exitCode: 3 },
   E_CANCELLED: { category: "cancel", retryable: false, httpStatus: 499, exitCode: 4 },
   E_STORE_SCHEMA_TOO_NEW: { category: "internal", retryable: false, httpStatus: 500, exitCode: 1 },

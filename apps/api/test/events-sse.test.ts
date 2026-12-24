@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, expect, it } from "vitest";
 
-import { createMemoryRunStore } from "@msa/core";
+import { createMemoryRunStore, createMemoryStepOutputStore } from "@msa/core";
 import type { Clock, Run, RunEventDraft, RunStatus, RunStore } from "@msa/core";
 
 import { buildServer } from "../src/server.js";
@@ -91,7 +91,7 @@ async function stream(
   headers: Record<string, string> = {},
   watch: { heartbeatMs?: number; pollMs?: number } = { heartbeatMs: 1000, pollMs: 250 },
 ): Promise<{ status: number; body: string; contentType: string | undefined }> {
-  const server = buildServer({ store: wired.store, clock: wired.clock, watch });
+  const server = buildServer({ store: wired.store, outputs: createMemoryStepOutputStore(), clock: wired.clock, watch });
 
   try {
     const response = await server.inject({ method: "GET", url, headers });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, expect, it } from "vitest";
 
-import { createMemoryRunStore } from "@msa/core";
+import { createMemoryRunStore, createMemoryStepOutputStore } from "@msa/core";
 import type { Run, RunEventDraft, RunStatus, RunStore } from "@msa/core";
 
 import { buildServer } from "../src/server.js";
@@ -47,7 +47,7 @@ function storeWithRuns(): RunStore {
 }
 
 async function withServer(store: RunStore, body: (server: ReturnType<typeof buildServer>) => Promise<void>): Promise<void> {
-  const server = buildServer({ store });
+  const server = buildServer({ store, outputs: createMemoryStepOutputStore() });
 
   try {
     await body(server);

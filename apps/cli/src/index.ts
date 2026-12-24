@@ -24,6 +24,7 @@ import {
   expectedRunOf,
   inspectRun,
   loadConfig,
+  markdownOf,
   maskSecrets,
   migrateDatabase,
   newRunId,
@@ -33,7 +34,9 @@ import {
   openSqliteStepOutputStore,
   ok,
   readConfigFile,
+  readReport,
   recordRetrieval,
+  reportJsonOf,
   resumeRun,
   runPipeline,
   searchEndpointOf,
@@ -78,13 +81,14 @@ const USAGE = [
   "  run create --question  create a run and print its id",
   "  run start --question   create a run, run it to a report, and stream its events",
   "  run resume <run-id>     continue a run from its log, where it stopped",
+  "  run report <run-id>     print the report a run published (Markdown, or --json)",
   "  inspect <run-id>        print a run's status and event timeline",
   "  search --query <text>   search the web and print the hits as JSON",
   "  eval record             run one question live and write a cassette",
   "",
   "exit codes:",
   "  0  the run succeeded — with or without degrades; a degraded run is a success",
-  "  1  the run failed, or the program hit an unexpected error",
+  "  1  the run failed, no report exists (E_REPORT_NOT_FOUND), or the program hit an unexpected error",
   "  2  the input was refused before a run started",
   "  3  the run stopped: the budget could not pay for the next step",
   "  4  the run was cancelled",
@@ -97,6 +101,7 @@ const USAGE = [
   "  --db <path>            database file (default: <data-dir>/msa.sqlite)",
   "  --question <text>      the question a new run researches",
   "  --query <text>         the query a search sends",
+  "  --json                 print `run report` as report.json instead of Markdown",
   "  --out <dir>            the cassette directory `eval record` writes",
   "  --base-url <url>       LLM endpoint",
   "  --model <name>         model id",
@@ -129,6 +134,7 @@ function parseCli(argv: readonly string[]) {
       db: { type: "string" },
       question: { type: "string" },
       query: { type: "string" },
+      json: { type: "boolean" },
       out: { type: "string" },
       "base-url": { type: "string" },
       model: { type: "string" },
@@ -346,6 +352,28 @@ async function withRunStores(
   } finally {
     evidence.value.close();
     outputs.value.close();
+  }
+}
+
+/**
+ * The output side table alone, opened and closed the way every store-touching
+ * command does. `run report` reads no evidence: it asks the same reader the API
+ * asks, and that reader needs the run log and the artifacts, nothing else.
+ */
+function withOutputStore(
+  values: Values,
+  config: Config,
+  work: (outputs: SqliteStepOutputStore) => number,
+): number {
+  const opened = openSqliteStepOutputStore(databasePath(values, config));
+  if (!opened.ok) {
+    return report(opened.error);
+  }
+
+  try {
+    return work(opened.value);
+  } finally {
+    opened.value.close();
   }
 }
 
@@ -686,6 +714,44 @@ async function inspectCommand(values: Values, runId: string | undefined): Promis
 }
 
 /**
+ * The report half of the read surface: whatever the run published, printed as the
+ * document a reader asked for — Markdown by default, `report.json` with `--json`.
+ *
+ * Two entries, one reader. The API route calls the same `readReport` and writes the
+ * same `reportJsonOf` bytes, so "the report" cannot be one thing here and another
+ * over HTTP. The command writes nothing to stdout on failure: half a report beside
+ * an error code is worse than neither, and a pipe would carry both.
+ */
+async function runReportCommand(values: Values, runId: string | undefined): Promise<number> {
+  const id = runId?.trim() ?? "";
+  if (id === "") {
+    return report(appError("E_INPUT_INVALID_VALUE", "run report needs a run id", { field: "runId" }));
+  }
+
+  const asJson = values["json"] === true;
+
+  return withStore(values, (store, config) =>
+    withOutputStore(values, config, (outputs) => {
+      const read = readReport(store, outputs, id);
+      if (!read.ok) {
+        return report(read.error);
+      }
+
+      const published = read.value;
+      process.stdout.write(asJson ? reportJsonOf(published) : `${markdownOf(published)}\n`);
+
+      runLogger(config, id).info("run.reported", {
+        event: "run.reported",
+        format: asJson ? "json" : "markdown",
+        claims: String(published.sections.reduce((total, section) => total + section.claims.length, 0)),
+      });
+
+      return 0;
+    }),
+  );
+}
+
+/**
  * The search half of the spine, and the only command that spends a secret.
  *
  * The key is checked before anything else happens, so a machine without one
@@ -828,6 +894,8 @@ async function main(argv: readonly string[]): Promise<number> {
           return runStartCommand(values);
         case "resume":
           return runResumeCommand(values, positionals[2]);
+        case "report":
+          return runReportCommand(values, positionals[2]);
         default:
           return unknownCommand();
       }

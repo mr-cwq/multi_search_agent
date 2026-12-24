@@ -9,7 +9,7 @@ import {
   isAppError,
   registerBuildInfo,
 } from "@msa/core";
-import type { Clock, RunStore } from "@msa/core";
+import type { Clock, RunStore, StepOutputStore } from "@msa/core";
 
 import { registerRunRoutes } from "./routes/runs.js";
 
@@ -29,6 +29,12 @@ export interface ServerOptions {
    * exactly like a run that produced nothing.
    */
   readonly store: RunStore;
+  /**
+   * The side table where reports live. Required for the same reason as `store`:
+   * a route that served a report out of its own copy of the file could disagree
+   * with the run log it read a line earlier.
+   */
+  readonly outputs: StepOutputStore;
   /**
    * Defaults to a fresh registry. Passing one in is how a test shows that a
    * duplicate family fails the start instead of quietly overwriting it.
@@ -81,6 +87,7 @@ export function buildServer(options: ServerOptions): FastifyInstance {
 
   registerRunRoutes(server, {
     store: options.store,
+    outputs: options.outputs,
     clock,
     ...(watch.heartbeatMs === undefined ? {} : { heartbeatMs: watch.heartbeatMs }),
     ...(watch.pollMs === undefined ? {} : { pollMs: watch.pollMs }),

@@ -510,6 +510,19 @@ export function markdownOf(report: Report): string {
   return blocks.join("\n\n");
 }
 
+/**
+ * The JSON view: the report object, two-space indented, with one trailing newline.
+ *
+ * `report.json` is not a second shape beside {@link Report} — it *is* that
+ * object, so there is no mapping to drift and no field a writer could add that a
+ * reader would not see. The bytes are produced here, once, because both read
+ * surfaces hand a caller "the report": the CLI prints this string and the API
+ * sends this same string, so the two cannot disagree by a space or a newline.
+ */
+export function reportJsonOf(report: Report): string {
+  return `${JSON.stringify(report, null, 2)}\n`;
+}
+
 /** What {@link selectForReport} kept, and what it had to leave behind. */
 export interface ReportSelection {
   readonly kept: readonly Evidence[];

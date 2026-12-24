@@ -9,10 +9,12 @@ import {
   documentsOf,
   draftReportOf,
   markdownOf,
+  publishedReportOf,
+  reportJsonOf,
   reportOf,
   selectForReport,
 } from "../src/domain/report.js";
-import type { DraftMetadata } from "../src/domain/report.js";
+import type { DraftMetadata, Report } from "../src/domain/report.js";
 
 /**
  * The report's rules that are decided without a model: what a citation looks like,
@@ -288,5 +290,105 @@ describe("the checklist", () => {
     // The manifest has to list exactly the passages the checklist cites, or the
     // gate cannot resolve a single one of them.
     expect(checklist.shown).toEqual(["ev_a_0", "ev_b_0"]);
+  });
+});
+
+/**
+ * The document a program reads. `report.json` is the artifact itself, not a
+ * second shape beside it: what a reader parses is the report the gate published,
+ * with its fields in the order the shape declares and one trailing newline, so
+ * "the same run" means the same bytes at every entry point.
+ */
+describe("the report as a document", () => {
+  const oneClaim: Report = reportOf(
+    "t",
+    [{ title: "s", claims: [{ text: "a claim.", citations: [] }] }],
+    {
+      citations: [],
+      unsupported: [],
+      stats: {
+        claimsTotal: 1,
+        unsupportedTotal: 0,
+        citationResolveRatio: 0,
+        byReason: { no_citation: 0, missing_evidence: 0, offset_mismatch: 0, source_gone: 0 },
+      },
+      metadata: {
+        rounds: 1,
+        sources: [],
+        degraded: [],
+        usage: { inputTokens: 0, outputTokens: 0, microUsd: 0 },
+        costUsd: "0.000000",
+        pricingVersion: "2026-12-01",
+        model: "m",
+        gateVersion: 1,
+      },
+    },
+  );
+
+  it("writes the report itself, two-space indented, ending in one newline", () => {
+    expect(reportJsonOf(oneClaim)).toBe(
+      [
+        "{",
+        '  "title": "t",',
+        '  "sections": [',
+        "    {",
+        '      "title": "s",',
+        '      "claims": [',
+        "        {",
+        '          "id": "c1",',
+        '          "text": "a claim.",',
+        '          "citations": []',
+        "        }",
+        "      ]",
+        "    }",
+        "  ],",
+        '  "citations": [],',
+        '  "unsupported": [],',
+        '  "stats": {',
+        '    "claimsTotal": 1,',
+        '    "unsupportedTotal": 0,',
+        '    "citationResolveRatio": 0,',
+        '    "byReason": {',
+        '      "no_citation": 0,',
+        '      "missing_evidence": 0,',
+        '      "offset_mismatch": 0,',
+        '      "source_gone": 0',
+        "    }",
+        "  },",
+        '  "metadata": {',
+        '    "rounds": 1,',
+        '    "sources": [],',
+        '    "degraded": [],',
+        '    "usage": {',
+        '      "inputTokens": 0,',
+        '      "outputTokens": 0,',
+        '      "microUsd": 0',
+        "    },",
+        '    "costUsd": "0.000000",',
+        '    "pricingVersion": "2026-12-01",',
+        '    "model": "m",',
+        '    "gateVersion": 1',
+        "  }",
+        "}",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("reads back as the same report, citations and metadata included", () => {
+    const report = reportOf(
+      "How fts5 ranks",
+      [{ title: "How it ranks", claims: [{ text: "bm25, per row. [1]", citations: [1] }] }],
+      {
+        citations: [citation(1, "https://example.test/a", 12)],
+        unsupported: [],
+        stats: STATS,
+        metadata: { ...METADATA, gateVersion: 1 },
+      },
+    );
+
+    const parsed: unknown = JSON.parse(reportJsonOf(report));
+
+    expect(publishedReportOf(parsed)).toEqual(report);
   });
 });

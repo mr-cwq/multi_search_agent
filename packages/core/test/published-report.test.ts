@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { createMemoryRunStore } from "../src/adapters/memory/run-store.js";
 import { createMemoryStepOutputStore } from "../src/adapters/memory/step-output-store.js";
-import { latestPublishedReport } from "../src/application/published-report.js";
+import { latestPublishedReport, readReport } from "../src/application/published-report.js";
 import { GATE_VERSION } from "../src/domain/claim.js";
 import { REPORT_STEP_KIND } from "../src/domain/outcome.js";
 import { reportOf } from "../src/domain/report.js";
+import type { RunStatus } from "../src/domain/status.js";
 import { stepEndedEventId, stepRunningEventId } from "../src/domain/step-key.js";
 import { STEP_OUTPUT_SCHEMA_VERSION } from "../src/domain/step-output.js";
 import { createFakeClock } from "./support/fake-clock.js";
@@ -160,5 +161,87 @@ describe("the report a reader is handed", () => {
 
     expect(read.ok).toBe(false);
     expect(read.ok ? undefined : read.error.code).toBe("E_STORE_NOT_FOUND");
+  });
+});
+
+/** Moves the fixture run along its own state machine, through the public log. */
+function move(store: ReturnType<typeof harness>, ...statuses: readonly RunStatus[]): void {
+  statuses.forEach((status, index) => {
+    const moved = store.runs.appendEvent(RUN_ID, {
+      eventId: `${RUN_ID}:status:${String(index + 1)}`,
+      at: 10_000 + index,
+      payload: { type: "run.status", status },
+    });
+    expect(moved.ok).toBe(true);
+  });
+}
+
+/**
+ * The surface a reader actually calls: it either hands over the report or says
+ * why there is none. "No report" is an answer, not a crash — every case below is
+ * a run that exists, so none of them may look like an unknown id and none of them
+ * may look like an internal fault.
+ */
+describe("reading a report to serve it", () => {
+  it("hands over the report the gate published", () => {
+    const store = harness();
+    publish(store, REPORT_STEP_KIND, 2, 1_000);
+    move(store, "running", "succeeded");
+
+    const read = readReport(store.runs, store.outputs, RUN_ID);
+
+    expect(read.ok).toBe(true);
+    expect(keptOf(read)).toBe(2);
+  });
+
+  it("says a run is still going instead of inventing a report", () => {
+    const store = harness();
+    move(store, "running");
+
+    const read = readReport(store.runs, store.outputs, RUN_ID);
+
+    expect(read.ok).toBe(false);
+    expect(read.ok ? undefined : read.error.code).toBe("E_REPORT_NOT_FOUND");
+    expect(read.ok ? undefined : read.error.message).toContain("running");
+    expect(read.ok ? undefined : read.error.details?.["runId"]).toBe(RUN_ID);
+  });
+
+  it("says a queued run has not started, and a cancelled one will not finish", () => {
+    const store = harness();
+    const queued = readReport(store.runs, store.outputs, RUN_ID);
+    expect(queued.ok ? undefined : queued.error.message).toContain("queued");
+
+    move(store, "running", "cancelled");
+    const cancelled = readReport(store.runs, store.outputs, RUN_ID);
+    expect(cancelled.ok ? undefined : cancelled.error.message).toContain("cancelled");
+  });
+
+  it("points a failed run's reader at the log that says why", () => {
+    const store = harness();
+    move(store, "running", "failed");
+
+    const read = readReport(store.runs, store.outputs, RUN_ID);
+
+    expect(read.ok ? undefined : read.error.message).toContain(`msa inspect ${RUN_ID}`);
+    expect(read.ok ? undefined : read.error.details?.["status"]).toBe("failed");
+  });
+
+  it("keeps an unknown id apart from a run without a report", () => {
+    const store = harness();
+
+    const absent = readReport(store.runs, store.outputs, "run_absent");
+    expect(absent.ok ? undefined : absent.error.code).toBe("E_STORE_NOT_FOUND");
+  });
+
+  it("names a log that claims success with no published artifact as the disagreement it is", () => {
+    // Not "no report yet": a run only reaches a terminal status once a gate step
+    // succeeded, so this is a log and an output table that do not match, and the
+    // sentence has to say that rather than imply more work is coming.
+    const store = harness();
+    move(store, "running", "succeeded");
+
+    const read = readReport(store.runs, store.outputs, RUN_ID);
+
+    expect(read.ok ? undefined : read.error.message).toContain("disagree");
   });
 });

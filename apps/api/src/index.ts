@@ -1,6 +1,12 @@
 import { join } from "node:path";
 
-import { APP_NAME, loadConfig, openSqliteRunStore, readConfigFile } from "@msa/core";
+import {
+  APP_NAME,
+  loadConfig,
+  openSqliteRunStore,
+  openSqliteStepOutputStore,
+  readConfigFile,
+} from "@msa/core";
 import type { AppError } from "@msa/core";
 
 import { buildServer } from "./server.js";
@@ -38,13 +44,22 @@ if (!opened.ok) {
   fail(opened.error);
 }
 
-const server = buildServer({ store: opened.value });
+// The same file, a second connection: the reports live in the side table the CLI
+// writes (ADR-0010), and `GET /runs/:id/report` serves them from there.
+const outputs = openSqliteStepOutputStore(join(loaded.value.dataDir, DATABASE_FILE_NAME));
+if (!outputs.ok) {
+  opened.value.close();
+  fail(outputs.error);
+}
+
+const server = buildServer({ store: opened.value, outputs: outputs.value });
 const port = Number(process.env["PORT"] ?? 3000);
 
 // A read-only process still owns a WAL: closing the file is what lets the next
 // writer start without recovering a log this process left half-written.
 const shutdown = (): void => {
   void server.close().then(() => {
+    outputs.value.close();
     opened.value.close();
   });
 };

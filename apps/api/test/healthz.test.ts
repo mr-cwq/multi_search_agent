@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { createMemoryRunStore } from "@msa/core";
+import { createMemoryRunStore, createMemoryStepOutputStore } from "@msa/core";
 
 import { buildServer } from "../src/server.js";
 
 describe("GET /healthz", () => {
   it("answers 200 with the ok contract", async () => {
-    const app = buildServer({ store: createMemoryRunStore() });
+    const app = buildServer({ store: createMemoryRunStore(), outputs: createMemoryStepOutputStore() });
     try {
       const response = await app.inject({ method: "GET", url: "/healthz" });
 

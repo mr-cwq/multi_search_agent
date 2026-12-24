@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 
-import { appError, watchRun } from "@msa/core";
-import type { Clock, RunStore } from "@msa/core";
+import { appError, readReport, reportJsonOf, watchRun } from "@msa/core";
+import type { Clock, RunStore, StepOutputStore } from "@msa/core";
 
 import { responseSink, SSE_HEADERS, streamFrames } from "../sse.js";
 
@@ -20,6 +20,7 @@ const MAX_LIMIT = 100;
 
 export interface RunRouteOptions {
   readonly store: RunStore;
+  readonly outputs: StepOutputStore;
   readonly clock: Clock;
   readonly heartbeatMs?: number | undefined;
   readonly pollMs?: number | undefined;
@@ -49,7 +50,7 @@ function parseLastEventId(header: string | readonly string[] | undefined): numbe
 }
 
 export function registerRunRoutes(server: FastifyInstance, options: RunRouteOptions): void {
-  const { store, clock } = options;
+  const { store, outputs, clock } = options;
 
   server.get(
     "/runs",
@@ -100,6 +101,29 @@ export function registerRunRoutes(server: FastifyInstance, options: RunRouteOpti
       lastSeq: events.value.at(-1)?.seq ?? 0,
       events: events.value,
     };
+  });
+
+  /**
+   * The report the run published, as the document itself.
+   *
+   * The reader is the CLI's reader — `readReport` — so "which artifact is the
+   * report" has one answer in this repository, and the bytes come from
+   * `reportJsonOf`, the same string `msa run report --json` prints. There is no
+   * second shape here to drift: a client that wants the report parses this body,
+   * and a client that wants the run's log asks for `/runs/:id`.
+   *
+   * "No report" is a 404 with a code (`E_REPORT_NOT_FOUND`), not a 500: a run that
+   * is still working has an answer, and it is not "internal error".
+   */
+  server.get("/runs/:id/report", (request, reply) => {
+    const { id } = request.params as { id: string };
+
+    const read = readReport(store, outputs, id);
+    if (!read.ok) {
+      throw read.error;
+    }
+
+    return reply.type("application/json").send(reportJsonOf(read.value));
   });
 
   server.get("/runs/:id/events", async (request, reply) => {

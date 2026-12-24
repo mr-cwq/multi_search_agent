@@ -7,6 +7,7 @@
   "E_FETCH_TOO_LARGE": { "category": "policy", "retryable": false, "httpStatus": 413, "exitCode": 5 },
   "E_NO_EVIDENCE": { "category": "policy", "retryable": false, "httpStatus": 422, "exitCode": 1 },
   "E_NO_SUPPORTED_CLAIM": { "category": "policy", "retryable": false, "httpStatus": 422, "exitCode": 1 },
+  "E_REPORT_NOT_FOUND": { "category": "notfound", "retryable": false, "httpStatus": 404, "exitCode": 1 },
   "E_INPUT_INVALID": { "category": "input", "retryable": false, "httpStatus": 400, "exitCode": 2 },
   "E_INPUT_INVALID_OPTION": { "category": "input", "retryable": false, "httpStatus": 400, "exitCode": 2 },
   "E_INPUT_INVALID_VALUE": { "category": "input", "retryable": false, "httpStatus": 400, "exitCode": 2 },

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { appError, createMemoryRunStore } from "@msa/core";
+import { appError, createMemoryRunStore, createMemoryStepOutputStore } from "@msa/core";
 
 import { buildServer } from "../src/server.js";
 
 describe("http error translation", () => {
   it("maps an AppError to the status and body the registry declares", async () => {
-    const server = buildServer({ store: createMemoryRunStore() });
+    const server = buildServer({ store: createMemoryRunStore(), outputs: createMemoryStepOutputStore() });
     server.get("/fixture/budget", () => {
       throw appError("E_BUDGET_EXCEEDED", "budget exhausted");
     });
@@ -22,7 +22,7 @@ describe("http error translation", () => {
   });
 
   it("turns a validation failure into 400 with the input code", async () => {
-    const server = buildServer({ store: createMemoryRunStore() });
+    const server = buildServer({ store: createMemoryRunStore(), outputs: createMemoryStepOutputStore() });
     server.post(
       "/fixture/validated",
       {
@@ -52,7 +52,7 @@ describe("http error translation", () => {
   });
 
   it("keeps a plain error opaque instead of leaking its message", async () => {
-    const server = buildServer({ store: createMemoryRunStore() });
+    const server = buildServer({ store: createMemoryRunStore(), outputs: createMemoryStepOutputStore() });
     server.get("/fixture/plain", () => {
       throw new Error("connection string postgres://user:secret@host/db");
     });
