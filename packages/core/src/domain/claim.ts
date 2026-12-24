@@ -24,7 +24,8 @@
 
 /**
  * Which rules a claim had to survive to reach the report. Stored in the report's
- * metadata, and part of the synthesize step's identity, so a report produced under
+ * metadata, and part of the support-gate step's identity — not the draft's, since
+ * the same draft is the same draft under any rules — so a report produced under
  * one gate is never mistaken for one produced under another (ADR-0021).
  */
 export const GATE_VERSION = 1;

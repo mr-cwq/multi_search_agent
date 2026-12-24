@@ -99,7 +99,7 @@ export interface StepEndedPayload {
    * What the support gate counted, carried whole rather than folded into the
    * artifact. A dashboard wants claim and refusal counts without fetching an
    * output, and the artifact keeps the same numbers so the two cannot disagree
-   * about one judgement (ADR-0020).
+   * about one judgement (ADR-0021).
    */
   readonly stats?: ReportStats | undefined;
 }

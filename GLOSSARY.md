@@ -17,7 +17,7 @@ _Avoid_: Log entry, Audit row, Message
 _Avoid_: Phase, Milestone, Sprint
 
 **Gate**:
-一个 Stage 的出口，是一条命令，也是该 Stage 验收标准的唯一定义。闸门由 `scripts/gate-steps.json` 声明（`extends` 继承上一道、`insertBefore` 定插入位置、`requires` 声明必需的环境变量），`scripts/gate.mjs <gate>` 展开成按序步骤逐条执行。缺少 `requires` 里的变量时闸门在第一步之前以退出码 2 结束并指名缺什么——不跳过、不报绿。`gate:s1` 是无密钥的（eval 全靠 Cassette 回放），`gate:s2` 是 S1 再加 `run` 与 `report` 两步；`gate:s1:live` 与 `gate:s2:live` 需要 key 且走真网络。
+一个 Stage 的出口，是一条命令，也是该 Stage 验收标准的唯一定义。闸门由 `scripts/gate-steps.json` 声明（`extends` 继承上一道、`insertBefore` 定插入位置、`requires` 声明必需的环境变量），`scripts/gate.mjs <gate>` 展开成按序步骤逐条执行。缺少 `requires` 里的变量时闸门在第一步之前以退出码 2 结束并指名缺什么——不跳过、不报绿。`gate:s1` 是无密钥的（eval 全靠 Cassette 回放），`gate:s2` 是 S1 再加 `run` 与 `report` 两步，`gate:s3` 是 S2 再加 `claims` 一步（都在 `audit` 之前）；`gate:s1:live` 与 `gate:s2:live` 需要 key 且走真网络，`gate:s3` 没有 live 兄弟。
 _Avoid_: Pipeline, Check, Script, Test suite
 
 **Live**:
@@ -151,20 +151,24 @@ _Avoid_: Parse, Index, Import
 _Avoid_: Sanitizer, Guardrail, XML tag
 
 **Claim**:
-报告中的一条断言，是对研究问题的一个可判断真假的表述。
+报告中的一条断言，是对研究问题的一个**可判断真假**的表述——一句一句地判，所以「本节讨论排序」不是 Claim。草稿里的 Claim 用**块行号**引用（`[1]`、`[3]`，即当时喂给模型那一段证据块的行号），报告里的 Claim 用**引用编号**（报告自己的参考表，按首次引用的顺序）；两个编号空间不同，互相转换只由 Support Gate 做。一条 Claim 的引用必须**全部**解析成功才保留。
 _Avoid_: Statement, Fact, Assertion, Finding
 
 **Citation**:
-Claim 到 Evidence 的映射；一条 Claim 至少需要一条可解析的 Citation 才算被支撑。
+Claim 到 Evidence 的映射：报告里是一个编号（`n`，首次引用即定号、被多条 Claim 共用），背后是 `evidenceId` / `documentId` / `url` / `offset` / `quote`。一条 Claim 至少给一条 Citation，给的每一条都必须解析成功（「至少一条能解析」不算支撑——给了两条就是说两句都撑着它）。`reachable` 在 S3 恒为 `null`：没人探活，`null` 读作「没问」，不是「问了不通」（ADR-0020）。
 _Avoid_: Reference, Footnote, Link
 
 **Unsupported Claim**:
-没有可解析 Citation 的 Claim。
+被 Support Gate 剔除的 Claim。剔除非只有一种原因，四个码分两族（ADR-0020）：`no_citation`（一条引用都没给）与 `missing_evidence`（行号不在证据块里，或那个 id 库里从来没有）是模型的错；`offset_mismatch`（行在页在，但库和自己不一致）与 `source_gone`（行还在、页读不出来了）是库的错——后者只记录、不评判断言本身。剔除的 Claim 仍留在报告里，带原文、原因码、它给出的块行号与所在小节，让读者分得清「证据不足」与「检索写坏了」。
 _Avoid_: Hallucination, Unverified claim, Low-confidence claim
 
 **Support Gate**:
-报告发布前的硬性检查，判定每条 Claim 是否被 Evidence 支撑，并剔除 Unsupported Claim。
+报告发布前的硬性检查，也是一个**独立的 Step**（`REPORT_STEP_KIND`，S3 起，不是 synthesize 里的一个函数）：读侧表里那份草稿与它自己的 `shown` 清单，逐条解析引用，产出 `Report`（参考表、剔除清单、三指标与按原因的分布）并写下 `gateVersion`。判据与限流：判据变了就抬 Gate Version；已出版的报告是事实，不原地重判——同一 Run 用另一套规则再判是冲突（`E_STORE_CONFLICT`）；全剔除时整步 `E_NO_SUPPORTED_CLAIM` 且不出版；库答不上来（不是「没有这一行」）是这一步 `failed`，不当成剔除。
 _Avoid_: Filter, Validator, Fact-check
+
+**Gate Version**:
+`GATE_VERSION`：判定规则自身的版本。它进两处——报告的元数据（这份报告是哪套判据下的产物）与复核步的输入身份（两次判定是不是同一次）。因此抬版本只作用于**新的 Run**：旧报告照读，旧 Run 不被重判；「用新规则再判同一个 Run」答冲突而不是覆盖。它和 payload 的 schema 版本是两件事：schema 管「这段字节本 build 读不读得了」，它管「这份报告按哪套判据产出的」（ADR-0021）。
+_Avoid_: Schema version, Report version, Ruleset
 
 **Refusal Rate**:
 一次判定里被剔除的 Claim 占全部断言（保留的加剔除的）的比例。它是「这份报告比这次阅读薄」的度量，不是质量分：0 剔除与全剔除都是可判定的结果。
@@ -194,8 +198,12 @@ _Avoid_: Result, Verdict, Conclusion, Final status
 _Avoid_: Stop, Kill, Abort（`abort` 只是取消的最后一步，不是它）
 
 **Report**:
-Run 的交付物，由 Markdown 正文与结构化 Claim / Citation / Evidence 集合共同构成，只有通过 Support Gate 才成立。
+Run 的交付物，由 Markdown 正文与结构化 Claim / Citation / Evidence 集合、剔除清单、三指标（保留数、剔除数、引用解析率）与四个原因的分布共同构成，只有通过 Support Gate 才成立。它是**复核步的产物**，不是 synthesize 的：synthesize 交出的是 Draft Report，把草稿当报告读会把块行号当引用编号发布出去。Run 回补过就有两份判定，读面取「最新一次成功的判定」。
 _Avoid_: Output, Answer, Summary
+
+**Report JSON**:
+`report.json`：已发布 `Report` 对象的序列化（两空格缩进、一个结尾换行），没有第二份形状、没有映射层。`msa run report <id>` 默认印 Markdown、`--json` 印它，`GET /runs/:id/report` 回同一个字符串——读面只读不写，也不升级旧行。还没有报告时答 `E_REPORT_NOT_FOUND`，并且那句话说清这个 Run 走到哪儿了。
+_Avoid_: Export, API response, Report file
 
 **Cassette**:
 一次 Run 的外部输入留档：每个查询的 provider 响应体，以及每个被接受页面的原始 HTML，按规范化 URL 存放。它只在两个对外端口上记录（搜索传输层与抓取器），因此回放走的是同一条生产代码路径，而不是另写一份。

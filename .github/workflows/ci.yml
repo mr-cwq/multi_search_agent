@@ -18,15 +18,16 @@ env:
 # scripts/gate-steps.json, and test/guards/gate.test.ts holds these two files to
 # each other.
 #
-# `gate:s2` is S0 through S2 in one command: it extends `gate:s1`, so running it
-# is running S1 and then the two suites S2 added.
+# `gate:s3` is S0 through S3 in one command: it extends `gate:s2`, so running it
+# is running S2 and then the suite S3 added — the four refusal reasons staged on
+# damaged data. There is no `gate:s3:live`: the claims suite has nothing live to
+# assert, and the two live gates stay in nightly.yml where a secret exists.
 #
-# Not `gate:s2:live`: the live gates need a provider key and the open web, so they
-# belong in nightly.yml where a secret exists and a red run is a signal rather than
-# a blocked pull request.
+# Not a live gate: those need a provider key and the open web, so they belong in
+# nightly.yml where a red run is a signal rather than a blocked pull request.
 jobs:
   gate:
-    name: gate:s2 (${{ matrix.os }})
+    name: gate:s3 (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -41,4 +42,4 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm gate:s2
+      - run: pnpm gate:s3

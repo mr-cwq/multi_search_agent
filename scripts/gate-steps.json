@@ -90,6 +90,18 @@
           "why": "a real model writing a real report from the live web, and a bill that is not zero"
         }
       ]
+    },
+    {
+      "gate": "gate:s3",
+      "extends": "gate:s2",
+      "steps": [
+        {
+          "name": "claims",
+          "run": "pnpm test:claims",
+          "insertBefore": "audit",
+          "why": "the gate's own four reason codes, staged one at a time on damaged data, plus a real SQLite file someone edited"
+        }
+      ]
     }
   ]
 }

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -94,9 +94,10 @@ const NIGHTLY = readText(".github/workflows/nightly.yml");
  *
  * `gate:s1` is the S1 exit: everything S0 checked, plus the regression set and the
  * latency floor. `gate:s2` is the S2 exit and adds the two suites S2 built — the
- * orchestration loop and ten questions all the way to a report. The two `:live`
- * gates add the assertions a replay cannot decide and therefore say they need a
- * key, and refuse to run without one.
+ * orchestration loop and ten questions all the way to a report. `gate:s3` is the S3
+ * exit: S2 plus the suite that asks the support gate's own reason codes. The two
+ * `:live` gates add the assertions a replay cannot decide and therefore say they
+ * need a key, and refuse to run without one.
  */
 describe("the stage gates", () => {
   it("is reachable as the one command each ticket promises", () => {
@@ -105,12 +106,13 @@ describe("the stage gates", () => {
     expect(scripts()["gate:s1:live"]).toBe("node scripts/gate.mjs gate:s1:live");
     expect(scripts()["gate:s2"]).toBe("node scripts/gate.mjs gate:s2");
     expect(scripts()["gate:s2:live"]).toBe("node scripts/gate.mjs gate:s2:live");
+    expect(scripts()["gate:s3"]).toBe("node scripts/gate.mjs gate:s3");
   });
 
   it("names every gate the runner can be asked for", () => {
     const declared = gates().map((candidate) => candidate.gate);
 
-    expect(declared).toEqual(["gate:s0", "gate:s1", "gate:s1:live", "gate:s2", "gate:s2:live"]);
+    expect(declared).toEqual(["gate:s0", "gate:s1", "gate:s1:live", "gate:s2", "gate:s2:live", "gate:s3"]);
 
     for (const name of declared) {
       expect(scripts()[name], `${name} has no package script`).toBe(`node scripts/gate.mjs ${name}`);
@@ -243,9 +245,46 @@ describe("the stage gates", () => {
     expect(readText("vitest.report-live.config.ts")).toContain('include: ["report/live.test.ts"]');
   });
 
+  it("adds S3's claims suite after the report step and before the audit", () => {
+    expect(gate("gate:s3").extends).toBe("gate:s2");
+    expect(resolve("gate:s3").names).toEqual([
+      "lint",
+      "typecheck",
+      "build",
+      "test",
+      "negative",
+      "eval",
+      "run",
+      "report",
+      "claims",
+      "audit",
+    ]);
+    expect(resolve("gate:s3").requires).toEqual([]);
+
+    // Two facts in that list are load-bearing: `claims` sits after `report` because
+    // the gate suite is the third reader of the same stored report shape, and before
+    // `audit` because a dependency advisory is about the tree, not about a suite —
+    // an advisory that fails the gate must not be reported as a suite failure.
+    const names = resolve("gate:s3").names;
+    expect(names.indexOf("claims")).toBeGreaterThan(names.indexOf("report"));
+    expect(names.indexOf("claims")).toBeLessThan(names.indexOf("audit"));
+    expect(scripts()["test:claims"]).toContain("vitest.claims.config.ts");
+  });
+
+  it("keeps the claims suite keyless, so the gate that runs it can stay in CI", () => {
+    // The suite exists to judge the gate's reason codes against damaged data. A live
+    // sibling would make `gate:s3` need a key, and a step that is skipped without one
+    // is the failure `requires` was written to prevent. So: no live file for it to
+    // pick up, and no `claims:live` step anywhere in the chain.
+    expect(existsSync(new URL("claims/live.test.ts", repoRoot))).toBe(false);
+    expect(existsSync(new URL("vitest.claims-live.config.ts", repoRoot))).toBe(false);
+    expect(readText("vitest.claims.config.ts")).toContain('include: ["claims/*.test.ts"]');
+    expect(resolve("gate:s3").names).not.toContain("claims:live");
+  });
+
   it("is what CI runs, on both operating systems", () => {
-    expect(CI).toMatch(/run: pnpm gate:s2\b/);
-    expect(CI).not.toMatch(/run: pnpm gate:s2:live/);
+    expect(CI).toMatch(/run: pnpm gate:s3\b/);
+    expect(CI).not.toMatch(/run: pnpm gate:s3:live/);
     expect(CI).toContain("ubuntu-latest");
     expect(CI).toContain("windows-latest");
   });
@@ -261,6 +300,7 @@ describe("the stage gates", () => {
       "test:run",
       "test:report",
       "test:report:live",
+      "test:claims",
       "test:live",
       "negative",
       "audit",
@@ -268,6 +308,7 @@ describe("the stage gates", () => {
       "live",
       "run",
       "report",
+      "claims",
     ].filter((script) => new RegExp(`run: pnpm ${script}\\s*$`, "m").test(`${CI}\n${NIGHTLY}`));
 
     expect(bypassed, "the workflows must call the gate, not repeat its steps").toEqual([]);
