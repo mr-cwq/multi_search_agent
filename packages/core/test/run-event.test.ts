@@ -289,6 +289,109 @@ describe("giving up on an attempt so it can be tried again", () => {
 });
 
 
+describe("opening a finished step whose output went missing", () => {
+  const SUCCEEDED_IN_RUNNING: readonly RunEventPayload[] = [
+    { type: "run.created", run: RUN },
+    { type: "run.status", status: "running" },
+    { type: "step.created", step: STEP },
+    { type: "step.status", stepId: STEP.id, status: "running", attempts: 1 },
+    { type: "step.ended", stepId: STEP.id, outcome: "succeeded", attempts: 1 },
+  ];
+
+  const REOPEN: RunEventPayload = {
+    type: "step.reopened",
+    stepId: STEP.id,
+    attempt: 2,
+    cause: "output_missing",
+  };
+
+  it("puts a step that succeeded back in line, on the attempt about to run", () => {
+    const snapshot = folded([...SUCCEEDED_IN_RUNNING, REOPEN]);
+
+    assert.equal(snapshot.steps[0]?.status, "pending", "the log has it, the table does not");
+    assert.equal(snapshot.steps[0]?.attempts, 2, "a reopen is a new attempt, not a rewritten one");
+    assert.equal(snapshot.lastSeq, 6, "the recovery is a fact in the log");
+  });
+
+  it("reopens a skipped step the same way, because a skip can carry an artifact too", () => {
+    const snapshot = folded([
+      { type: "run.created", run: RUN },
+      { type: "run.status", status: "running" },
+      { type: "step.created", step: STEP },
+      { type: "step.status", stepId: STEP.id, status: "skipped", attempts: 1 },
+      REOPEN,
+    ]);
+
+    assert.equal(snapshot.steps[0]?.status, "pending");
+  });
+
+  it("lets the reopened attempt run and end, and the second end is the standing one", () => {
+    const snapshot = folded([
+      ...SUCCEEDED_IN_RUNNING,
+      REOPEN,
+      { type: "step.status", stepId: STEP.id, status: "running", attempts: 2 },
+      { type: "step.ended", stepId: STEP.id, outcome: "succeeded", attempts: 2 },
+    ]);
+
+    assert.equal(snapshot.steps[0]?.status, "succeeded");
+    assert.equal(snapshot.steps[0]?.attempts, 2);
+  });
+
+  it("refuses to reopen a step this run does not have", () => {
+    expectErr(
+      projectEvent(folded(SUCCEEDED_IN_RUNNING), event(6, { ...REOPEN, stepId: "plan" })),
+      "E_STORE_NOT_FOUND",
+      "a step of another run",
+    );
+  });
+
+  it("refuses to reopen a step that never finished", () => {
+    expectErr(
+      projectEvent(folded(STARTED), event(4, REOPEN)),
+      "E_STORE_CONFLICT",
+      "running -> pending",
+    );
+  });
+
+  it("refuses to reopen a step after the run has stopped", () => {
+    const stopped = folded([
+      ...SUCCEEDED_IN_RUNNING,
+      { type: "run.status", status: "succeeded" },
+    ]);
+
+    expectErr(projectEvent(stopped, event(7, REOPEN)), "E_STORE_CONFLICT", "a finished run");
+  });
+
+  it("refuses a reopen that skips the attempt it is reopening", () => {
+    expectErr(
+      projectEvent(folded(SUCCEEDED_IN_RUNNING), event(6, { ...REOPEN, attempt: 3 })),
+      "E_INPUT_INVALID_VALUE",
+      "attempt 3 after attempt 1",
+    );
+  });
+
+  it("refuses a reopen that does not say why", () => {
+    expectErr(
+      projectEvent(folded(SUCCEEDED_IN_RUNNING), event(6, { ...REOPEN, cause: "  " })),
+      "E_INPUT_INVALID_VALUE",
+      "no stated reason",
+    );
+  });
+
+  it("leaves `step.status` unable to rewind a finished step, reopen or not", () => {
+    expectErr(
+      projectEvent(folded(SUCCEEDED_IN_RUNNING), event(6, {
+        type: "step.status",
+        stepId: STEP.id,
+        status: "pending",
+        attempts: 2,
+      })),
+      "E_STORE_CONFLICT",
+      "succeeded -> pending",
+    );
+  });
+});
+
 describe("what happened to the run while it lived", () => {
   const RUNNING: readonly RunEventPayload[] = [
     { type: "run.created", run: RUN },

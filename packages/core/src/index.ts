@@ -99,6 +99,8 @@ export * from "./application/pipeline-steps.js";
 export * from "./application/pipeline.js";
 export * from "./application/plan-step.js";
 export * from "./application/cancel-run.js";
+export * from "./application/resume-run.js";
+export * from "./application/heartbeat.js";
 export * from "./adapters/wiring/pipeline.js";
 export * from "./domain/outcome.js";
 export * from "./domain/report.js";

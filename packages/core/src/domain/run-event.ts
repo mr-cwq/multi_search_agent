@@ -3,7 +3,7 @@ import type { AppError, AppErrorCode, AppErrorDetails } from "./errors.js";
 import { err, ok } from "./result.js";
 import type { Result } from "./result.js";
 import type { Run, Step } from "./run.js";
-import { canTransition } from "./status.js";
+import { canTransition, STEP_REOPENABLE } from "./status.js";
 import type { RunStatus, StepStatus } from "./status.js";
 import type { Usage } from "./usage.js";
 
@@ -14,7 +14,8 @@ import type { Usage } from "./usage.js";
  *
  * The vocabulary is deliberately small and split by what a fact is *about*: a
  * status change says where something stands, `step.ended` says how one attempt
- * went and what it cost, `step.retried` says an attempt was given up, and
+ * went and what it cost, `step.retried` says an attempt was given up (it failed),
+ * `step.reopened` says an attempt stands but its product is gone, and
  * `run.degraded` / `run.heartbeat` say what happened to the run while it lived.
  * Nothing is recorded twice — a cost the events already carry is never also a
  * field on the projection.
@@ -26,6 +27,7 @@ export const RUN_EVENT_TYPES = [
   "step.status",
   "step.ended",
   "step.retried",
+  "step.reopened",
   "run.degraded",
   "run.heartbeat",
 ] as const;
@@ -106,6 +108,23 @@ export interface StepRetriedPayload {
 }
 
 /**
+ * A finished step whose product is not in the output table, opened again.
+ *
+ * Distinct from `step.retried` because it is a different fact: a retry says an
+ * attempt failed, a reopen says an attempt succeeded and what it produced is
+ * gone (ADR-0017). Folding them would make "how often did the store lose an
+ * output" unanswerable, and that is the number this event exists to report.
+ */
+export interface StepReopenedPayload {
+  readonly type: "step.reopened";
+  readonly stepId: string;
+  /** The attempt about to run: always one more than the one whose product is missing. */
+  readonly attempt: number;
+  /** Why the step is open again. A code, not a sentence, so it can be counted. */
+  readonly cause: string;
+}
+
+/**
  * The closed list of ways a run may shrink what it promised. Every one of these
  * is a decision written in an ADR, not a free-text apology: an operator can
  * count them, and a report can explain the run's shape from them alone.
@@ -150,6 +169,7 @@ export type RunEventPayload =
   | StepStatusPayload
   | StepEndedPayload
   | StepRetriedPayload
+  | StepReopenedPayload
   | RunDegradedPayload
   | RunHeartbeatPayload;
 
@@ -319,6 +339,14 @@ export function projectEvent(
       return retryStep(current, event, payload);
     }
 
+    case "step.reopened": {
+      if (current === null) {
+        return err(notFound(event.runId));
+      }
+
+      return reopenStep(current, event, payload);
+    }
+
     case "run.degraded": {
       if (current === null) {
         return err(notFound(event.runId));
@@ -453,7 +481,88 @@ function retryStep(
   return moveStep(current, event, payload.stepId, "pending", payload.attempt);
 }
 
-/** What the run gave up, recorded while it is still working. */
+/**
+ * The other event that may open a step again, and only for the reason in its
+ * name: the attempt ended, the log says it produced something, and the output
+ * table does not have it (ADR-0017).
+ *
+ * The domain cannot look at the side table, so what this fold enforces is
+ * everything it *can*: a running run, a finished step, the next attempt number,
+ * and a stated cause. The reader that writes this event is the one that has
+ * checked the table — the same division as `step.retried`, where the retry
+ * policy decides and the fold only records.
+ */
+function reopenStep(
+  current: RunSnapshot,
+  event: RunEvent,
+  payload: StepReopenedPayload,
+): Result<RunSnapshot, AppError> {
+  if (payload.cause.trim() === "") {
+    return err(
+      invalidValue(`step ${payload.stepId} reopened for no stated reason`, {
+        runId: event.runId,
+        stepId: payload.stepId,
+      }),
+    );
+  }
+
+  const step = current.steps.find((candidate) => candidate.id === payload.stepId);
+  if (step === undefined) {
+    return err(
+      appError("E_STORE_NOT_FOUND", `step ${payload.stepId} is not part of run ${current.run.id}`, {
+        runId: current.run.id,
+        stepId: payload.stepId,
+      }),
+    );
+  }
+
+  if (!STEP_REOPENABLE.includes(step.status)) {
+    const openable = STEP_REOPENABLE.join("/");
+
+    return err(
+      conflict(
+        event.runId,
+        event.eventId,
+        `step ${payload.stepId} is ${step.status}; only a ${openable} step whose output went missing can be reopened`,
+      ),
+    );
+  }
+
+  if (current.run.status !== "running") {
+    return err(
+      conflict(
+        event.runId,
+        event.eventId,
+        `run ${current.run.id} is ${current.run.status}; only a running run can reopen a step`,
+      ),
+    );
+  }
+
+  if (payload.attempt !== step.attempts + 1) {
+    const next = step.attempts + 1;
+
+    return err(
+      invalidValue(
+        `step ${payload.stepId} has run ${String(step.attempts)} attempt(s), so a reopen is attempt ${String(next)}, not ${String(payload.attempt)}`,
+        { runId: current.run.id, stepId: payload.stepId },
+      ),
+    );
+  }
+
+  // Not `moveStep`: `succeeded`/`skipped` are terminal in the table on purpose,
+  // and `STEP_REOPENABLE` above is the one predicate that may go back. Two
+  // questions, two answers — a `step.status` still cannot rewind a step.
+  const reopened: Step = { ...step, status: "pending", attempts: payload.attempt };
+
+  return ok({
+    run: current.run,
+    steps: current.steps.map((candidate) => (candidate.id === payload.stepId ? reopened : candidate)),
+    lastSeq: event.seq,
+  });
+}
+/**
+ * What the run gave up, recorded while it is still working.
+ */
 function degradeRun(
   current: RunSnapshot,
   event: RunEvent,

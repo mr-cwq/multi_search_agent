@@ -110,7 +110,10 @@ interface RunLog {
 }
 
 function openLog(runId: string, deps: PipelineDeps): RunLog {
-  let degrades = 0;
+  // Seeded from the log, not from zero: a resumed run replays the same budget
+  // decisions and would otherwise try to write `run.degraded:0` a second time
+  // and be refused by the idempotency key that protects the first one.
+  let degrades = degradesIn(deps.runs, runId);
 
   const append: RunLog["append"] = (draft) =>
     deps.runs.appendEvent(runId, { ...draft, at: deps.clock.now() });
@@ -155,6 +158,13 @@ function openLog(runId: string, deps: PipelineDeps): RunLog {
       return outcomeOf(snapshot.value.run, snapshot.value.steps, events.ok ? events.value : []);
     },
   };
+}
+
+/** How many degrades the log already carries: their ids are `…:degraded:<n>`. */
+function degradesIn(runs: RunStore, runId: string): number {
+  const events = runs.listEvents(runId);
+
+  return events.ok ? events.value.filter((event) => event.payload.type === "run.degraded").length : 0;
 }
 
 export async function runPipeline(

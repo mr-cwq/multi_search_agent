@@ -288,6 +288,19 @@ function createStore(db: Sqlite.Database): SqliteRunStore {
         return;
       }
 
+      case "step.reopened": {
+        // Back to pending for the same reason a retry is, from a different
+        // premise: the attempt did not fail, its product went missing (ADR-0017).
+        requireOneRow(
+          updateStepStatus.run("pending", payload.attempt, event.runId, payload.stepId),
+          "step",
+          payload.stepId,
+        );
+        requireOneRow(updateRunSeq.run(event.seq, event.runId), "run", event.runId);
+
+        return;
+      }
+
       case "run.degraded":
       case "run.heartbeat": {
         // Facts about the run that move nothing but the log's own cursor.

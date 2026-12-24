@@ -4,8 +4,10 @@ import { join, resolve } from "node:path";
 import {
   APP_NAME,
   APP_VERSION,
+  HEARTBEAT_EVERY_MS,
   MODEL_SLOTS,
   appError,
+  beatRun,
   createBraveSearchPort,
   createCassetteCollector,
   createLlmFromConfig,
@@ -28,8 +30,10 @@ import {
   openSqliteEvidenceStore,
   openSqliteRunStore,
   openSqliteStepOutputStore,
+  ok,
   readConfigFile,
   recordRetrieval,
+  resumeRun,
   runPipeline,
   searchKeyOf,
   sha256Hex,
@@ -38,10 +42,13 @@ import type {
   AppError,
   AppErrorCode,
   Config,
+  LlmPort,
   Logger,
   LogSink,
   Result,
+  SqliteEvidenceStore,
   SqliteRunStore,
+  SqliteStepOutputStore,
 } from "@msa/core";
 
 import { createInterrupt } from "./interrupt.js";
@@ -68,6 +75,7 @@ const USAGE = [
   "  db migrate             create or upgrade the run database",
   "  run create --question  create a run and print its id",
   "  run start --question   create a run, run it to a report, and stream its events",
+  "  run resume <run-id>     continue a run from its log, where it stopped",
   "  inspect <run-id>        print a run's status and event timeline",
   "  search --query <text>   search the web and print the hits as JSON",
   "  eval record             run one question live and write a cassette",
@@ -303,14 +311,196 @@ async function createRunCommand(values: Values): Promise<number> {
 }
 
 /**
- * The whole loop, in one command: create the run, run the pipeline, stream what it
- * does, and exit on what it became.
+ * The three stores one run is driven over, opened together so `run start` and
+ * `run resume` cannot disagree about which file they read or which they close.
+ */
+interface RunStores {
+  readonly outputs: SqliteStepOutputStore;
+  readonly evidence: SqliteEvidenceStore;
+}
+
+async function withRunStores(
+  values: Values,
+  config: Config,
+  work: (stores: RunStores) => Promise<number>,
+): Promise<number> {
+  const path = databasePath(values, config);
+  const outputs = openSqliteStepOutputStore(path);
+  if (!outputs.ok) {
+    return report(outputs.error);
+  }
+
+  const evidence = openSqliteEvidenceStore(path);
+  if (!evidence.ok) {
+    outputs.value.close();
+
+    return report(evidence.error);
+  }
+
+  try {
+    return await work({ outputs: outputs.value, evidence: evidence.value });
+  } finally {
+    evidence.value.close();
+    outputs.value.close();
+  }
+}
+
+/** What driving one run needs: the stores, and the two things it spends. */
+interface DriveParams {
+  readonly store: SqliteRunStore;
+  readonly config: Config;
+  readonly stores: RunStores;
+  readonly apiKey: string;
+  readonly llm: LlmPort;
+  readonly runId: string;
+}
+
+/**
+ * The door every command that spends has to pass: a search key and a model.
+ * Checked once, from the config, and only where the answer decides whether work
+ * starts — a finished run is not asked for either.
+ */
+function spendOf(config: Config): Result<{ apiKey: string; llm: LlmPort }, AppError> {
+  const key = searchKeyOf(config);
+  if (!key.ok) {
+    return key;
+  }
+
+  const llm = createLlmFromConfig(config);
+  if (!llm.ok) {
+    return llm;
+  }
+
+  return ok({ apiKey: key.value, llm: llm.value });
+}
+
+/**
+ * The whole loop for a run that exists: run the pipeline, stream what it does,
+ * and exit on what it became.
  *
  * The first line on stdout is `run <id>` and it is written before any work starts,
  * so an operator (or a script) knows which run to inspect while it is still
  * running. Everything after it is the run's own log: sentences on a terminal, JSON
  * lines in a pipe. The exit code is the terminal status's, not the process's mood:
  * `degraded` is a success and exits 0 (ADR-0012).
+ *
+ * Shared with `run resume`, because the second half of a run is the same half: the
+ * only difference between starting and continuing is who decided that the log
+ * should grow.
+ */
+async function driveRun(params: DriveParams): Promise<number> {
+  const { store, config, stores, apiKey, llm, runId } = params;
+  const clock = createSystemClock();
+  const retrieval = createLiveRetrieval({ apiKey, store: stores.evidence, clock });
+  const steps = createPipelineSteps({
+    runs: store,
+    outputs: stores.outputs,
+    retrieval,
+    llm,
+    clock,
+    config,
+  });
+  if (!steps.ok) {
+    return report(steps.error);
+  }
+
+  const slots = createSemaphore(MODEL_SLOTS);
+  if (!slots.ok) {
+    return report(slots.error);
+  }
+
+  const tty = process.stdout.isTTY === true;
+  process.stdout.write(`run ${runId}\n`);
+
+  const watcher = watchRunEvents(store, runId, {
+    tty,
+    write: (chunk) => {
+      process.stdout.write(chunk);
+    },
+  });
+
+  // Ctrl-C lands here. The verdict is written before the abort, so the run
+  // cannot be left looking alive; a second Ctrl-C says the unwind is stuck
+  // and the operator means it, so the process exits without waiting further.
+  const controller = new AbortController();
+  const interrupt = createInterrupt({
+    runs: store,
+    clock,
+    runId,
+    controller,
+    warn: (line) => {
+      process.stderr.write(line);
+    },
+  });
+  let signals = 0;
+  const onSigint = (): void => {
+    signals += 1;
+    if (signals > 1) {
+      process.exit(SECOND_SIGINT_EXIT);
+    }
+    interrupt("SIGINT");
+  };
+  process.on("SIGINT", onSigint);
+
+  const logger = runLogger(config, runId);
+  // The lease a resumer reads: while this process lives, its log keeps moving, so
+  // a `run resume` here would be refused instead of racing a second writer.
+  const beat = (): void => {
+    const written = beatRun({ runs: store, clock }, runId);
+    if (!written.ok) {
+      logger.debug("run.heartbeat_failed", {
+        event: "run.heartbeat_failed",
+        code: written.error.code,
+      });
+    }
+  };
+  const heartbeat = setInterval(beat, HEARTBEAT_EVERY_MS);
+  heartbeat.unref();
+  // One beat at once, not in five seconds: a resumed process repairs a log that
+  // was stale by definition, and the first thing it must do is stop looking dead.
+  beat();
+
+  let ran: Awaited<ReturnType<typeof runPipeline>>;
+  try {
+    ran = await runPipeline(runId, {
+      runs: store,
+      clock,
+      steps: steps.value,
+      llmSlots: slots.value,
+      signal: controller.signal,
+    });
+  } finally {
+    clearInterval(heartbeat);
+    process.off("SIGINT", onSigint);
+    watcher.stop();
+    // The last events land after the pipeline's last await, so the tail is
+    // printed here rather than waited for by the timer.
+    watcher.drain();
+  }
+
+  if (!ran.ok) {
+    return report(ran.error);
+  }
+
+  if (tty) {
+    process.stdout.write(
+      `status ${ran.value.status}  rounds ${String(ran.value.rounds)}  degraded ${String(ran.value.degraded.length)}\n`,
+    );
+  }
+
+  logger.info("run.finished", {
+    event: "run.finished",
+    status: ran.value.status,
+    rounds: String(ran.value.rounds),
+    degraded: String(ran.value.degraded.length),
+  });
+
+  return exitCodeOfStatus(ran.value.status);
+}
+
+/**
+ * Create the run, then drive it. The key and the model are checked before the run
+ * exists: a machine without either fails here, not three steps into a paid run.
  */
 async function runStartCommand(values: Values): Promise<number> {
   const question = typeof values["question"] === "string" ? values["question"].trim() : "";
@@ -319,51 +509,13 @@ async function runStartCommand(values: Values): Promise<number> {
   }
 
   return withStore(values, async (store, config) => {
-    // The key is checked before a run exists: a machine without one fails here, not
-    // three steps into a paid run.
-    const key = searchKeyOf(config);
-    if (!key.ok) {
-      return report(key.error);
+    const spend = spendOf(config);
+    if (!spend.ok) {
+      return report(spend.error);
     }
 
-    const llm = createLlmFromConfig(config);
-    if (!llm.ok) {
-      return report(llm.error);
-    }
-
-    const path = databasePath(values, config);
-    const outputs = openSqliteStepOutputStore(path);
-    if (!outputs.ok) {
-      return report(outputs.error);
-    }
-
-    const evidence = openSqliteEvidenceStore(path);
-    if (!evidence.ok) {
-      outputs.value.close();
-
-      return report(evidence.error);
-    }
-
-    try {
+    return withRunStores(values, config, async (stores) => {
       const clock = createSystemClock();
-      const retrieval = createLiveRetrieval({ apiKey: key.value, store: evidence.value, clock });
-      const steps = createPipelineSteps({
-        runs: store,
-        outputs: outputs.value,
-        retrieval,
-        llm: llm.value,
-        clock,
-        config,
-      });
-      if (!steps.ok) {
-        return report(steps.error);
-      }
-
-      const slots = createSemaphore(MODEL_SLOTS);
-      if (!slots.ok) {
-        return report(slots.error);
-      }
-
       const created = createRun(
         { store, now: () => clock.now(), newRunId },
         { question, budgetUsd: config.budgetUsd },
@@ -372,80 +524,80 @@ async function runStartCommand(values: Values): Promise<number> {
         return report(created.error);
       }
 
-      const runId = created.value.run.id;
-      const tty = process.stdout.isTTY === true;
-      process.stdout.write(`run ${runId}\n`);
-
-      const watcher = watchRunEvents(store, runId, {
-        tty,
-        write: (chunk) => {
-          process.stdout.write(chunk);
-        },
+      return driveRun({
+        store,
+        config,
+        stores,
+        apiKey: spend.value.apiKey,
+        llm: spend.value.llm,
+        runId: created.value.run.id,
       });
-
-      // Ctrl-C lands here. The verdict is written before the abort, so the run
-      // cannot be left looking alive; a second Ctrl-C says the unwind is stuck
-      // and the operator means it, so the process exits without waiting further.
-      const controller = new AbortController();
-      const interrupt = createInterrupt({
-        runs: store,
-        clock,
-        runId,
-        controller,
-        warn: (line) => {
-          process.stderr.write(line);
-        },
-      });
-      let signals = 0;
-      const onSigint = (): void => {
-        signals += 1;
-        if (signals > 1) {
-          process.exit(SECOND_SIGINT_EXIT);
-        }
-        interrupt("SIGINT");
-      };
-      process.on("SIGINT", onSigint);
-
-      let ran: Awaited<ReturnType<typeof runPipeline>>;
-      try {
-        ran = await runPipeline(runId, {
-          runs: store,
-          clock,
-          steps: steps.value,
-          llmSlots: slots.value,
-          signal: controller.signal,
-        });
-      } finally {
-        process.off("SIGINT", onSigint);
-        watcher.stop();
-        // The last events land after the pipeline's last await, so the tail is
-        // printed here rather than waited for by the timer.
-        watcher.drain();
-      }
-
-      if (!ran.ok) {
-        return report(ran.error);
-      }
-
-      if (tty) {
-        process.stdout.write(
-          `status ${ran.value.status}  rounds ${String(ran.value.rounds)}  degraded ${String(ran.value.degraded.length)}\n`,
-        );
-      }
-
-      runLogger(config, runId).info("run.finished", {
-        event: "run.finished",
-        status: ran.value.status,
-        rounds: String(ran.value.rounds),
-        degraded: String(ran.value.degraded.length),
-      });
-
-      return exitCodeOfStatus(ran.value.status);
-    } finally {
-      evidence.value.close();
-      outputs.value.close();
-    }
+    });
   });
+}
+
+/**
+ * Continue a run from its log.
+ *
+ * The repair happens before the drive: `resumeRun` decides whether the log may be
+ * continued at all (a finished run is answered with, a log that moved a moment ago
+ * belongs to a live process) and leaves every step in a state the pipeline can
+ * carry on from. What it does not do is run anything — this command and
+ * `run start` end in the same `driveRun`, so a resumed run prints and exits like
+ * the run it is.
+ */
+async function runResumeCommand(values: Values, runId: string | undefined): Promise<number> {
+  if (runId === undefined || runId.trim() === "") {
+    return report(appError("E_INPUT_INVALID_VALUE", "run resume needs a run id", { field: "runId" }));
+  }
+
+  return withStore(values, (store, config) =>
+    withRunStores(values, config, async (stores) => {
+      // The repair is store-only, so it comes before the key and the model: asking
+      // a finished run for its status must not require a machine able to spend.
+      const clock = createSystemClock();
+      const resumed = resumeRun({ runs: store, outputs: stores.outputs, clock }, { runId });
+      if (!resumed.ok) {
+        return report(resumed.error);
+      }
+
+      if (resumed.value.kind === "finished") {
+        // Nothing ran, so the first line is still owed: a script that pipes
+        // `run resume` should read `run <id>` whether or not there was work.
+        process.stdout.write(`run ${runId}\n`);
+        if (process.stdout.isTTY === true) {
+          process.stdout.write(`status ${resumed.value.status}  already finished\n`);
+        }
+        runLogger(config, runId).info("run.finished", {
+          event: "run.finished",
+          status: resumed.value.status,
+          resumed: "false",
+        });
+
+        return exitCodeOfStatus(resumed.value.status);
+      }
+
+      const spend = spendOf(config);
+      if (!spend.ok) {
+        return report(spend.error);
+      }
+
+      runLogger(config, runId).info("run.resumed", {
+        event: "run.resumed",
+        reclaimed: String(resumed.value.reclaimed.length),
+        reopened: String(resumed.value.reopened.length),
+      });
+
+      return driveRun({
+        store,
+        config,
+        stores,
+        apiKey: spend.value.apiKey,
+        llm: spend.value.llm,
+        runId,
+      });
+    }),
+  );
 }
 
 /**
@@ -625,6 +777,8 @@ async function main(argv: readonly string[]): Promise<number> {
           return createRunCommand(values);
         case "start":
           return runStartCommand(values);
+        case "resume":
+          return runResumeCommand(values, positionals[2]);
         default:
           return unknownCommand();
       }

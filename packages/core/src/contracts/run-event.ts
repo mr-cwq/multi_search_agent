@@ -13,6 +13,7 @@ import type {
   StepCreatedPayload,
   StepEndedPayload,
   StepRetriedPayload,
+  StepReopenedPayload,
   StepStatusPayload,
 } from "../domain/run-event.js";
 import type { Usage } from "../domain/usage.js";
@@ -83,6 +84,15 @@ export const StepRetriedPayloadSchema = z
   })
   .strict() satisfies z.ZodType<StepRetriedPayload>;
 
+export const StepReopenedPayloadSchema = z
+  .object({
+    type: z.literal("step.reopened"),
+    stepId: z.string().min(1),
+    attempt: z.number().int().min(2),
+    cause: z.string().min(1),
+  })
+  .strict() satisfies z.ZodType<StepReopenedPayload>;
+
 export const RunDegradedPayloadSchema = z
   .object({
     type: z.literal("run.degraded"),
@@ -106,6 +116,7 @@ export const RunEventPayloadSchema = z.discriminatedUnion("type", [
   StepStatusPayloadSchema,
   StepEndedPayloadSchema,
   StepRetriedPayloadSchema,
+  StepReopenedPayloadSchema,
   RunDegradedPayloadSchema,
   RunHeartbeatPayloadSchema,
 ]) satisfies z.ZodType<RunEventPayload>;

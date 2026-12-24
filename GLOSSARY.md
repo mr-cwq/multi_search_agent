@@ -57,9 +57,18 @@ _Avoid_: Try, Retry, Run, Execution
 _Avoid_: Retry policy, Backoff strategy, Error level
 
 **Resume**:
-从既有事件日志继续一次 Run：已有 `step.ended` 且 `input_hash` 相同的 Step 短路（不重跑、不重复计费），其余重跑。Step 级 at-least-once——重跑可能重复抓取，但不会重复落 Evidence，也不会重复计费。
+从既有事件日志继续一次 Run，分两步且顺序固定：先修日志，再驱动同一条流水线（ADR-0017）。短路的判据是「事件 + 产物都在」——`step.ended` 说它成功，`step_outputs` 里还得真有那一行，只有事件没有产物时不信它。Step 级 at-least-once——重跑可能重复抓取，但不会重复落 Evidence，也不会重复计费；被短路的 Step 不产生任何新事件。
 重跑不是「再调一次」就够：`pending` 可以直接跑（`step.retried` 已经把这一次尝试算好）；`running` 说明日志里还有一个失去主人的尝试，resume 必须先以 `step.ended{failed}` 收掉它、再 `step.retried` 回到 `pending`，才能重跑——Step 自己不会接管 in-flight 的轮次（否则两个 worker 会同时抓、同时计费、同时写产物）。`failed` 但还没有 `step.retried` 的 Step 同样不会被跑：重试是策略的决定，不是执行的副产品。
+能不能续，由「日志有多久没动」判定：最后一条事实（任何事件，心跳也算）距今不足 `staleAfterMs`（30 秒）就答 `E_STORE_BUSY`，因为那可能还有进程在写；`queued` 的 Run 从未有过主人，不做这条判定。终态的 Run 以已有判定作答，一个字都不写。
 _Avoid_: Restart, Replay, Continue
+
+**Reopen**:
+`succeeded` / `skipped` 的 Step 其产物不在侧表里时，把它开回 `pending` 的那个事件（`step.reopened`，带 `cause` 与下一尝试号）。与 Retry 不同：重试说「这次调用失败了」，重开说「这次调用成功了，它产出的东西没了」——两种事实分开记，才能把「存储丢过多少次产物」数出来。它只在 `succeeded|skipped → pending` 这一条边上成立，`step.status` 永远不能回退一个已完成的 Step。
+_Avoid_: Rewind, Reset, Re-run
+
+**Heartbeat**:
+驱动进程每 5 秒往日志里写一条 `run.heartbeat`，内容是「我还在」。它不是进度，是租约：一个卡在慢站点抓取上的 Step 会长时间不写事件，只有心跳能把「活着但在等」和「进程没了」分开，续跑的 `E_STORE_BUSY` 判定靠的就是这条。
+_Avoid_: Keepalive, Ping, Lease
 
 **Step Key**:
 一个 Step 的身份，由两样东西构成：`step_id` 是 `kind` 加轮次（`retrieve-r1`；无轮次的 kind 就是 kind 本身），`input_hash` 是把「kind + 上游产物的 hash + 轮次 + 静态参数」规范化后取的 hash——一条 Merkle 链，上游一变下游的身份就跟着变。轮次必须进 hash：同一个 Run 里两轮参数完全一样时，它们是两个 Step，否则第二轮的 `input_hash` 会撞上第一轮而被 `resume` 误判为已完成。反过来，`step_id` 相同而 `input_hash` 不同是错误，不是新的一轮。

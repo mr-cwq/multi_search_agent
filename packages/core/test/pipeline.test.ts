@@ -329,6 +329,44 @@ describe("the pipeline", () => {
     expect(runStatuses(wired.runs)).toEqual(["running", "succeeded"]);
   });
 
+  it("numbers its degrades after the ones a resumed log already has", async () => {
+    // What a killed process leaves behind: the run is running, and one degrade
+    // already sits under `${runId}:degraded:0`. A resumed scheduler that counted
+    // from zero would try to write that id again and be refused.
+    const wired = harness({ retrieve: () => ok(retrieved([], { outcome: "failed", code: "E_FETCH_BLOCKED" })) });
+    assert.ok(
+      wired.runs.appendEvent(RUN_ID, {
+        eventId: `${RUN_ID}:run:running`,
+        at: wired.clock.now(),
+        payload: { type: "run.status", status: "running" },
+      }).ok,
+    );
+    assert.ok(
+      wired.runs.appendEvent(RUN_ID, {
+        eventId: `${RUN_ID}:degraded:0`,
+        at: wired.clock.now(),
+        payload: {
+          type: "run.degraded",
+          reason: "budget_query_halved",
+          atRound: 1,
+          detail: "written by the process that stopped",
+        },
+      }).ok,
+    );
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok, outcome.ok ? "" : `${outcome.error.code}: ${outcome.error.message}`);
+    expect(outcome.value.status).toBe("degraded");
+    const events = wired.runs.listEvents(RUN_ID);
+    assert.ok(events.ok);
+    expect(events.value.filter((event) => event.payload.type === "run.degraded").map((event) => event.eventId)).toEqual([
+      `${RUN_ID}:degraded:0`,
+      `${RUN_ID}:degraded:1`,
+    ]);
+    expect(degradeReasons(wired.runs)).toEqual(["budget_query_halved", "round_failed"]);
+  });
+
   it("keeps reading while corroboration is short, and stops at maxRounds", async () => {
     // One passage per round, five required: the run uses both permitted rounds.
     const wired = harness({}, { maxRounds: 2, budgetUsd: 1 });

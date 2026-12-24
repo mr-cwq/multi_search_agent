@@ -62,6 +62,12 @@ function detailOf(payload: RunEventPayload): string {
       return `step=${stepId} attempt=${String(attempt)} class=${retryClass} delayMs=${String(delayMs)} cause=${JSON.stringify(cause)}`;
     }
 
+    case "step.reopened": {
+      const { stepId, attempt, cause } = payload;
+
+      return `step=${stepId} attempt=${String(attempt)} cause=${JSON.stringify(cause)}`;
+    }
+
     case "run.degraded":
       return `reason=${payload.reason} round=${String(payload.atRound)} detail=${JSON.stringify(payload.detail)}`;
 

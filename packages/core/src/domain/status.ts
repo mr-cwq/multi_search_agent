@@ -47,6 +47,18 @@ export const STEP_TRANSITIONS: Readonly<Record<StepStatus, readonly StepStatus[]
   skipped: [],
 };
 
+/**
+ * The statuses `step.reopened` may open again — deliberately *not* edges in
+ * `STEP_TRANSITIONS`.
+ *
+ * A reopen is not a state a step moves through; it is the repair of a product
+ * the log claims and the output table does not have (ADR-0017). Keeping it out
+ * of the table is what keeps `step.status` from ever rewinding a finished step:
+ * the only event that can go back to `pending` from a finished status is the one
+ * whose participant states why, and a `step.status` cannot say it.
+ */
+export const STEP_REOPENABLE: readonly StepStatus[] = ["succeeded", "skipped"];
+
 export function canTransition(kind: "run", from: RunStatus, to: RunStatus): boolean;
 export function canTransition(kind: "step", from: StepStatus, to: StepStatus): boolean;
 export function canTransition(kind: "run" | "step", from: string, to: string): boolean {

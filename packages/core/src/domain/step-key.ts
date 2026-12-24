@@ -95,3 +95,8 @@ export function stepEndedEventId(runId: string, stepId: string, attempt: number)
 export function stepRetriedEventId(runId: string, stepId: string, attempt: number): string {
   return `${runId}:${stepId}:retried:${String(attempt)}`;
 }
+
+/** Keyed by the attempt about to run, so reopening the same step twice cannot reuse an id. */
+export function stepReopenedEventId(runId: string, stepId: string, attempt: number): string {
+  return `${runId}:${stepId}:reopened:${String(attempt)}`;
+}
