@@ -524,11 +524,60 @@ export async function runPipeline(
     }
   }
 
+  if (!synthesized.value.hasReport || synthesized.value.outputHash === null) {
+    // A draft that was not written is already a failed step in the log, and
+    // `outcomeOf` reads that: there is nothing to gate.
+    return aborted(signal) ? finish("cancelled", null) : finish(null, null);
+  }
+
+  if (aborted(signal)) {
+    // The operator asked the run to stop while the draft was being written. The
+    // draft is history now, and history is not judged on the operator's behalf:
+    // gating it would publish a report for a run the log calls cancelled, and
+    // every reader that asks the log "does this run have a report?" would then
+    // get one answer from the steps and another from the status (ADR-0016).
+    return finish("cancelled", null);
+  }
+
+  // ── the gate ────────────────────────────────────────────────────────────────
+  // No model, no network, no money: the gate reads two local stores, so it holds
+  // no slot and it cannot overrun a budget that was already settled above.
+  const verified = await deps.steps.verify({ runId, upstreamHash: synthesized.value.outputHash });
+  if (!verified.ok) {
+    return fail(verified);
+  }
+
+  const gated = record(verified.value.degrade);
+  if (!gated.ok) {
+    return gated;
+  }
+
+  if (!verified.value.hasReport) {
+    // The gate refused every claim: there is no deliverable. The code is the gate's
+    // own — it decided why nothing survived, and a scheduler that renamed it would
+    // be a second judge (ADR-0012). Written through `fail` so the terminal status is
+    // in the log before the caller sees the code.
+    const { code, stepId } = verified.value;
+
+    return fail(
+      err(
+        code === null
+          ? appError("E_INTERNAL", `run ${runId}: the gate published no report and named no reason`, {
+              runId,
+              stepId,
+            })
+          : appError(code, `run ${runId} has no report: the gate published none`, { runId, stepId }),
+      ),
+    );
+  }
+
   // The status is not read off the step here: `outcomeOf` is the one judge, and it
   // reads the log the steps just wrote — except for a cancel that landed while the
-  // report was being written. The step cannot see it (its call already returned),
-  // and the operator asked for the run to stop, which outranks the report it
-  // finished a moment later (ADR-0016).
+  // gate was judging. That call has already returned, so it could not see the
+  // cancel; the operator asked for the run to stop, and a verdict outranks the
+  // report it published a moment later (ADR-0016). The artifact stays in the log
+  // as history: nobody rewrites what was written, they only stop calling it the
+  // run's deliverable.
   return aborted(signal) ? finish("cancelled", null) : finish(null, null);
 }
 

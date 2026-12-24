@@ -268,6 +268,9 @@ export async function runSynthesizeStep(
         // The degrade is already in the log: a resumed report does not re-announce it.
         degrade: null,
         hasReport: true,
+        // The stored draft's own digest, not a recomputation: the gate's identity
+        // must name the bytes that are on disk.
+        outputHash: stored.value.outputHash,
       });
     }
 
@@ -603,5 +606,7 @@ function end(
     // scheduler to disclose.
     degrade: ending.report === null ? null : ending.degrade,
     hasReport: ending.report !== null,
+    // The draft's digest, which the gate's identity is derived from (ADR-0021).
+    outputHash: ending.outputHash,
   });
 }

@@ -1,8 +1,13 @@
 import type { Citation, Claim, ClaimDraft, UnsupportedClaim, UnsupportedReason } from "./claim.js";
 import { claimIdOf, UNSUPPORTED_REASONS } from "./claim.js";
 import type { ReportStats } from "./claim.js";
+import type { AppError } from "./errors.js";
 import type { Evidence } from "./evidence.js";
+import { ok } from "./result.js";
+import type { Result } from "./result.js";
 import type { DegradeReason } from "./run-event.js";
+import { currentPayload } from "./step-output.js";
+import type { StepOutput } from "./step-output.js";
 import type { Usage } from "./usage.js";
 
 /**
@@ -249,6 +254,29 @@ export function reportOf(
 }
 
 /**
+ * The report a stored output carries, or why this build cannot read that output
+ * at all.
+ *
+ * The version comes first. A row written by a newer build holds whatever shape
+ * that build agreed on, and {@link publishedReportOf} is a shape *sniff*: it would
+ * happily read the fields that happen to still be there and call the rest absent.
+ * That is how a rollback deploy publishes a report with empty metadata instead of
+ * saying it cannot read the row — so the version check happens before the sniff,
+ * and the answer is `E_STORE_SCHEMA_TOO_NEW` rather than `null`.
+ *
+ * `null` is the other answer, and it means the bytes are readable and are not a
+ * report: a draft under `synthesize`, or something else entirely.
+ */
+export function publishedReportFrom(output: StepOutput): Result<Report | null, AppError> {
+  const payload = currentPayload(output);
+  if (!payload.ok) {
+    return payload;
+  }
+
+  return ok(publishedReportOf(payload.value));
+}
+
+/**
  * Reads a stored artifact as the report the gate published, or `null` when it is
  * something else.
  *
@@ -258,6 +286,10 @@ export function reportOf(
  * a draft on purpose — a draft's numbers point into its own block, so reading it
  * as a report would publish block lines as citation numbers, which is the exact
  * mistake the gate exists to catch.
+ *
+ * The schema version is the caller's business here, because a bare payload has no
+ * version to check. {@link publishedReportFrom} is the reader for a stored output,
+ * and it checks the version before sniffing anything.
  */
 export function publishedReportOf(payload: unknown): Report | null {
   if (typeof payload !== "object" || payload === null) {

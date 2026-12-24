@@ -211,6 +211,9 @@ describe("a run whose process was killed", () => {
       "retrieve-r1:failed",
       "retrieve-r1:succeeded",
       "synthesize:succeeded",
+      // And the gate, which is what makes the resumed run's `succeeded` a claim about
+      // a judged report rather than about a draft (ADR-0021).
+      "support-gate:succeeded",
     ]);
   }, 60_000);
 });

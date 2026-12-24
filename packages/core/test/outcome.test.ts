@@ -37,14 +37,16 @@ function log(payloads: readonly RunEventPayload[]): RunEvent[] {
 }
 
 describe("hasReport", () => {
-  it("needs a synthesize step that stands at succeeded", () => {
-    expect(hasReport([step("synthesize", "succeeded")])).toBe(true);
-    // A step that ended without producing a report is not a report, however it
-    // got there.
-    expect(hasReport([step("synthesize", "failed")])).toBe(false);
-    expect(hasReport([step("synthesize", "skipped")])).toBe(false);
+  it("needs a gate step that stands at succeeded, not a draft", () => {
+    expect(hasReport([step("support-gate", "succeeded")])).toBe(true);
+    // A step that ended without publishing is not a report, however it got there.
+    expect(hasReport([step("support-gate", "failed")])).toBe(false);
+    expect(hasReport([step("support-gate", "skipped")])).toBe(false);
     expect(hasReport([step("retrieve", "succeeded")])).toBe(false);
-    expect(REPORT_STEP_KIND).toBe("synthesize");
+    // The one case the kind exists for: the model wrote claims and the gate refused
+    // all of them, so there is no deliverable and the run has no report.
+    expect(hasReport([step("synthesize", "succeeded")])).toBe(false);
+    expect(REPORT_STEP_KIND).toBe("support-gate");
   });
 });
 
@@ -64,7 +66,7 @@ describe("degradesOf", () => {
 });
 
 describe("outcomeOf", () => {
-  const reported = [step("plan", "succeeded"), step("synthesize", "succeeded")];
+  const reported = [step("plan", "succeeded"), step("synthesize", "succeeded"), step("support-gate", "succeeded")];
 
   it("says succeeded for a report with nothing given up", () => {
     expect(outcomeOf({ status: "running" }, reported, log([{ type: "run.status", status: "running" }]))).toBe("succeeded");
@@ -76,6 +78,12 @@ describe("outcomeOf", () => {
 
   it("says failed when there is no report, degrades or not", () => {
     expect(outcomeOf({ status: "running" }, [step("plan", "succeeded")], log([degrade("round_failed")]))).toBe("failed");
+  });
+
+  it("says failed when the draft survived and the gate did not", () => {
+    const gated = [step("plan", "succeeded"), step("synthesize", "succeeded"), step("support-gate", "failed")];
+
+    expect(outcomeOf({ status: "running" }, gated, log([]))).toBe("failed");
   });
 
   it("lets a cancellation outrank a report", () => {

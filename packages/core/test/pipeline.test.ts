@@ -12,6 +12,8 @@ import type {
   RetrieveCallResult,
   SynthesizeCallInput,
   SynthesizeCallResult,
+  VerifyCallInput,
+  VerifyCallResult,
 } from "../src/application/pipeline-steps.js";
 import { createSemaphore } from "../src/application/semaphore.js";
 import type { SemaphoreHandle } from "../src/application/semaphore.js";
@@ -45,6 +47,7 @@ interface RunnerScript {
   plan?(call: number): Result<PlanCallResult, AppError>;
   retrieve?(round: number, call: number): Result<RetrieveCallResult, AppError>;
   synthesize?(call: number): Result<SynthesizeCallResult, AppError>;
+  verify?(call: number): Result<VerifyCallResult, AppError>;
   /** What the report's `step.ended` claims it cost, so an overrun can be settled. */
   readonly reportCostMicroUsd?: number;
 }
@@ -59,6 +62,8 @@ interface Harness {
   readonly queriesSeen: (readonly string[])[];
   /** What the scheduler told the report step, so the budget decision is observable. */
   readonly synthInputs: readonly SynthesizeCallInput[];
+  /** What the scheduler told the gate, so its upstream is observable. */
+  readonly verifyInputs: readonly VerifyCallInput[];
 }
 
 const NO_DEGRADE: RunDegradedPayload | null = null;
@@ -131,6 +136,7 @@ function harness(
   const calls: string[] = [];
   const queriesSeen: (readonly string[])[] = [];
   const synthInputs: SynthesizeCallInput[] = [];
+  const verifyInputs: VerifyCallInput[] = [];
 
   const run: Run = {
     id: RUN_ID,
@@ -152,6 +158,7 @@ function harness(
 
   let planCalls = 0;
   let synthCalls = 0;
+  let verifyCalls = 0;
   const roundCalls = new Map<number, number>();
 
   /** The attempt number the log implies, so a runner's answer agrees with its events. */
@@ -220,6 +227,25 @@ function harness(
 
       return Promise.resolve(numbered(answered, attempt));
     },
+
+    verify: (input) => {
+      verifyCalls += 1;
+      calls.push("verify");
+      verifyInputs.push({ ...input });
+      const answered = script.verify?.(verifyCalls) ?? ok(verified());
+      const attempt = attemptOf("support-gate");
+      writeStep(
+        runs,
+        "support-gate",
+        "support-gate",
+        answered.ok ? answered.value.outcome : "failed",
+        attempt,
+        answered.ok ? answered.value.code : answered.error.code,
+        clock.now(),
+      );
+
+      return Promise.resolve(numbered(answered, attempt));
+    },
   };
 
   const slots = createSemaphore(1);
@@ -232,6 +258,7 @@ function harness(
     calls,
     queriesSeen,
     synthInputs,
+    verifyInputs,
     deps: { runs, clock, steps, llmSlots: slots.value, ...overrides },
   };
 }
@@ -269,6 +296,19 @@ function retrieved(
 function synthesized(overrides: Partial<SynthesizeCallResult> = {}): SynthesizeCallResult {
   return {
     stepId: "synthesize",
+    outcome: "succeeded",
+    code: null,
+    attempts: 1,
+    degrade: NO_DEGRADE,
+    hasReport: true,
+    outputHash: "draft-hash",
+    ...overrides,
+  };
+}
+
+function verified(overrides: Partial<VerifyCallResult> = {}): VerifyCallResult {
+  return {
+    stepId: "support-gate",
     outcome: "succeeded",
     code: null,
     attempts: 1,
@@ -317,7 +357,7 @@ describe("the pipeline", () => {
     expect(outcome.value.status).toBe("succeeded");
     expect(outcome.value.rounds).toBe(1);
     expect(outcome.value.degraded).toEqual([]);
-    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize"]);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize", "verify"]);
     expect(statusOf(wired.runs)).toBe("succeeded");
   });
 
@@ -380,7 +420,7 @@ describe("the pipeline", () => {
 
     assert.ok(outcome.ok);
     expect(outcome.value.rounds).toBe(2);
-    expect(wired.calls).toEqual(["plan", "retrieve-r1", "retrieve-r2", "synthesize"]);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "retrieve-r2", "synthesize", "verify"]);
   });
 
   it("judges corroboration over every round so far, not the last one", async () => {
@@ -414,7 +454,7 @@ describe("the pipeline", () => {
 
     assert.ok(outcome.ok);
     expect(outcome.value.rounds).toBe(2);
-    expect(wired.calls).toEqual(["plan", "retrieve-r1", "retrieve-r2", "synthesize"]);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "retrieve-r2", "synthesize", "verify"]);
   });
 
   it("tells the report step whether its reserve can pay at all", async () => {
@@ -470,7 +510,7 @@ describe("the pipeline", () => {
 
     assert.ok(outcome.ok);
     expect(outcome.value.rounds).toBe(1);
-    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize"]);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize", "verify"]);
   });
 
   it("records the degrade the plan asked for, and ends degraded", async () => {
@@ -508,7 +548,7 @@ describe("the pipeline", () => {
     });
 
     assert.ok(outcome.ok);
-    expect(wired.calls).toEqual(["plan", "synthesize"]);
+    expect(wired.calls).toEqual(["plan", "synthesize", "verify"]);
     expect(degradeReasons(wired.runs)).toEqual(["budget_no_new_round"]);
     expect(outcome.value.status).toBe("degraded");
   });
@@ -529,6 +569,68 @@ describe("the pipeline", () => {
     expect(wired.queriesSeen[0]).toHaveLength(1);
   });
 
+  it("hands the gate the draft the report step just wrote", async () => {
+    const wired = harness({ synthesize: () => ok(synthesized({ outputHash: "draft-hash-42" })) });
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    // The gate's identity is derived from the draft, so the scheduler passes the
+    // digest the step reported rather than re-reading a table it does not own.
+    expect(wired.verifyInputs.map((input) => input.upstreamHash)).toEqual(["draft-hash-42"]);
+  });
+
+  it("fails the run when the gate publishes no report, and keeps the gate's own code", async () => {
+    const wired = harness({
+      verify: () => ok(verified({ outcome: "failed", code: "E_NO_SUPPORTED_CLAIM", hasReport: false })),
+    });
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    // The code is the run's answer, not a generic failure: "everything was refused"
+    // is a drafting problem, and the operator is sent there (ADR-0021).
+    assert.equal(outcome.ok, false);
+    if (!outcome.ok) {
+      expect(outcome.error.code).toBe("E_NO_SUPPORTED_CLAIM");
+    }
+    expect(statusOf(wired.runs)).toBe("failed");
+    expect(runStatuses(wired.runs)).toEqual(["running", "failed"]);
+  });
+
+  it("does not invent a reason when the gate publishes nothing and names none", async () => {
+    const wired = harness({});
+    // A port that answers "failed, no code, no report" is a runner breaking its own
+    // contract (`step.ended` refuses a failed step without a code), so it is staged
+    // here rather than in the script: there is no honest event to write.
+    const contractBreaking = {
+      ...wired.deps.steps,
+      verify: (): Promise<Result<VerifyCallResult, AppError>> =>
+        Promise.resolve(ok(verified({ outcome: "failed", code: null, hasReport: false }))),
+    };
+
+    const outcome = await runPipeline(RUN_ID, { ...wired.deps, steps: contractBreaking });
+
+    // Reporting `E_NO_SUPPORTED_CLAIM` here would be the scheduler guessing, and
+    // guessing "nothing was supportable" hides a bug behind a quality signal.
+    assert.equal(outcome.ok, false);
+    if (!outcome.ok) {
+      expect(outcome.error.code).toBe("E_INTERNAL");
+    }
+    expect(statusOf(wired.runs)).toBe("failed");
+  });
+
+  it("does not gate a draft that was never written", async () => {
+    const wired = harness({
+      synthesize: () => ok(synthesized({ outcome: "failed", code: "E_NO_EVIDENCE", hasReport: false, outputHash: null })),
+    });
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("failed");
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize"]);
+  });
+
   it("treats a failed round as a degrade rather than the end of the run", async () => {
     const wired = harness({
       retrieve: () => ok(retrieved([], { outcome: "failed", code: "E_FETCH_BLOCKED" })),
@@ -539,7 +641,7 @@ describe("the pipeline", () => {
     assert.ok(outcome.ok);
     expect(degradeReasons(wired.runs)).toEqual(["round_failed"]);
     // A policy refusal is not retried: one call, then the report.
-    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize"]);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize", "verify"]);
     expect(outcome.value.status).toBe("degraded");
   });
 
@@ -624,12 +726,19 @@ describe("the pipeline", () => {
 
         return wired.deps.steps.synthesize(input);
       },
+      verify: (input) => {
+        seen.push(wired.slots.stats().inUse);
+
+        return wired.deps.steps.verify(input);
+      },
     };
 
     const outcome = await runPipeline(RUN_ID, { ...wired.deps, steps: observing });
 
     assert.ok(outcome.ok);
-    expect(seen).toEqual([1, 0, 1]);
+    // The gate holds no slot: it calls no model, so `0` is the assertion that the
+    // scheduler did not wrap it the way it wraps the two steps that spend.
+    expect(seen).toEqual([1, 0, 1, 0]);
   });
 
   it("ends a cancelled run as cancelled, not as an error the caller has to decode", async () => {
@@ -740,7 +849,7 @@ describe("the pipeline", () => {
 
     assert.ok(again.ok);
     expect(again.value.status).toBe("succeeded");
-    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize"]);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize", "verify"]);
   });
 
   it("reports an unknown run instead of inventing one", async () => {

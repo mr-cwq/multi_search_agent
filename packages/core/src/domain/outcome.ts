@@ -12,13 +12,19 @@ import type { RunStatus } from "./status.js";
  *
  * It takes the projection and the log rather than a pile of booleans, because
  * the two facts it needs are already in them: whether a report step finished
- * (a `synthesize` step that stands at `succeeded`) and whether anything was
+ * (a `support-gate` step that stands at `succeeded`) and whether anything was
  * given up (any `run.degraded` in the log). `degraded` is a *success*: the
  * deliverable exists and its metadata says what was narrowed.
  */
 
-/** The kind that produces the run's product; a step of this kind succeeded means a report. */
-export const REPORT_STEP_KIND: StepKind = "synthesize";
+/**
+ * The kind that produces the run's product. Since S3 that is the gate, not the
+ * draft: a `synthesize` that succeeded means the model wrote claims, and only a
+ * `support-gate` that succeeded means the system stands behind any of them
+ * (ADR-0021). Asking `synthesize` instead would report a run as having a report
+ * in exactly the case the gate exists to refuse.
+ */
+export const REPORT_STEP_KIND: StepKind = "support-gate";
 
 export function hasReport(steps: readonly Step[]): boolean {
   return steps.some((step) => step.kind === REPORT_STEP_KIND && step.status === "succeeded");

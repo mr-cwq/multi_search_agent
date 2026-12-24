@@ -3,14 +3,14 @@ import type { StepOutcome, RunDegradedPayload } from "../domain/run-event.js";
 import type { Result } from "../domain/result.js";
 
 /**
- * The three things a run does, as the scheduler sees them.
+ * The four things a run does, as the scheduler sees them.
  *
  * A step runner is the seam the scheduler is tested at: the pipeline knows the
- * *order* (plan, then rounds, then the report), the budget and the retries, and
- * a runner knows how one step happens — its events, its artifact, its cost. That
- * split is what lets the whole pipeline run in a test without a socket, a model
- * or a wait: a fake runner answers with an outcome and the scheduler's decisions
- * are the only thing left to observe.
+ * *order* (plan, then rounds, then the draft, then the gate), the budget and the
+ * retries, and a runner knows how one step happens — its events, its artifact,
+ * its cost. That split is what lets the whole pipeline run in a test without a
+ * socket, a model or a wait: a fake runner answers with an outcome and the
+ * scheduler's decisions are the only thing left to observe.
  *
  * Every result carries what the scheduler needs to decide the next move and
  * nothing it would have to re-read a log to find:
@@ -47,7 +47,22 @@ export interface RetrieveCallResult extends StepCall {
 }
 
 export interface SynthesizeCallResult extends StepCall {
-  /** Whether a report artifact was produced. `false` is what makes a run `failed`. */
+  /**
+   * Whether the step wrote a draft. Not "whether the run has a report": a draft is
+   * what the model said, and only the gate decides what the system will stand
+   * behind (ADR-0021). The scheduler reads this to know if there is anything to
+   * verify, not to decide the run.
+   */
+  readonly hasReport: boolean;
+  /**
+   * The digest of the draft artifact, which is what the gate's identity is derived
+   * from. `null` when nothing was written: there is then nothing to judge.
+   */
+  readonly outputHash: string | null;
+}
+
+export interface VerifyCallResult extends StepCall {
+  /** Whether a report was published. `false` is what makes a run `failed`. */
   readonly hasReport: boolean;
 }
 
@@ -82,8 +97,30 @@ export interface SynthesizeCallInput {
   readonly signal?: AbortSignal | undefined;
 }
 
+export interface VerifyCallInput {
+  readonly runId: string;
+  /**
+   * The digest of the draft this judgement is derived from — the synthesize
+   * artifact's `outputHash`, which the scheduler takes from the step that just
+   * answered. The gate's identity is the draft plus its own version, and the draft
+   * is named by a digest rather than by a step id: a resumed run must judge the
+   * same bytes, not whichever draft happens to sit under `synthesize` later.
+   */
+  readonly upstreamHash: string;
+  // No signal: the other three steps spend a socket or a model call, so a cancel
+  // has to be able to reach them. The gate reads two artifacts from local stores
+  // and writes one, so there is nothing to interrupt — whether to ask at all is
+  // the scheduler's decision, and it makes it before calling.
+}
+
 export interface PipelineSteps {
   plan(input: PlanCallInput): Promise<Result<PlanCallResult, AppError>>;
   retrieve(input: RetrieveCallInput): Promise<Result<RetrieveCallResult, AppError>>;
   synthesize(input: SynthesizeCallInput): Promise<Result<SynthesizeCallResult, AppError>>;
+  /**
+   * The last thing a run does, and the only step whose success means "there is a
+   * deliverable": it reads the draft back, checks every citation against the
+   * evidence store and publishes what survives (ADR-0021).
+   */
+  verify(input: VerifyCallInput): Promise<Result<VerifyCallResult, AppError>>;
 }

@@ -19,7 +19,9 @@ import type { Result } from "../src/domain/result.js";
 import type { Run } from "../src/domain/run.js";
 import type { RunEventPayload } from "../src/domain/run-event.js";
 import { STEP_OUTPUT_SCHEMA_VERSION } from "../src/domain/step-output.js";
+import type { StepOutput } from "../src/domain/step-output.js";
 import type { EvidenceStore } from "../src/ports/evidence-store.js";
+import type { StepOutputStore } from "../src/ports/step-output-store.js";
 import { createFakeClock } from "./support/fake-clock.js";
 
 /**
@@ -70,7 +72,12 @@ interface Harness {
 /** A run whose synthesize step already stored a draft of `sections`. */
 function harness(
   sections: readonly DraftSection[],
-  options: { readonly overrides?: Partial<VerifyStepDeps>; readonly draft?: boolean } = {},
+  options: {
+    readonly overrides?: Partial<VerifyStepDeps>;
+    readonly draft?: boolean;
+    /** The schema the draft row claims, for the rollback case. */
+    readonly schemaVersion?: number;
+  } = {},
 ): Harness {
   const store = createMemoryRunStore();
   const outputs = createMemoryStepOutputStore();
@@ -117,7 +124,7 @@ function harness(
     stepId: "synthesize",
     kind: "synthesize",
     inputHash: "h(synthesize)",
-    schemaVersion: STEP_OUTPUT_SCHEMA_VERSION,
+    schemaVersion: options.schemaVersion ?? STEP_OUTPUT_SCHEMA_VERSION,
     payload: draftReportOf("How fts5 ranks", sections, shown, METADATA),
     createdAt: clock.now(),
   });
@@ -330,6 +337,37 @@ describe("the support-gate step", () => {
     assert.ok(result.ok);
     expect(result.value.outcome).toBe("failed");
     expect(result.value.code).toBe("E_STORE_NOT_FOUND");
+  });
+
+  it("says the draft was written by a newer schema instead of calling it missing", () => {
+    const { deps, upstreamHash } = harness([{ title: "Ranking", claims: [claim("bm25 ranks rows.", [1])] }], {
+      schemaVersion: STEP_OUTPUT_SCHEMA_VERSION + 1,
+    });
+
+    const result = runVerifyStep({ runId: RUN_ID, upstreamHash }, deps);
+
+    assert.ok(result.ok);
+    expect(result.value.outcome).toBe("failed");
+    // The row is there; this build cannot read it. Telling the operator the draft
+    // is missing would send them to re-run a report that would refuse the same way,
+    // and would hide the real cause: a rollback deploy over a newer database.
+    expect(result.value.code).toBe("E_STORE_SCHEMA_TOO_NEW");
+  });
+
+  it("keeps the store's own refusal instead of calling the draft missing", () => {
+    const { deps, upstreamHash } = harness([{ title: "Ranking", claims: [claim("bm25 ranks rows.", [1])] }]);
+    // What the SQLite adapter answers when the row's schema is newer than this build:
+    // the read itself fails, so the step never gets as far as sniffing a payload.
+    const refusing: StepOutputStore = {
+      ...deps.outputs,
+      get: (): Result<StepOutput, AppError> => err(appError("E_STORE_SCHEMA_TOO_NEW", "row is schema 3")),
+    };
+
+    const result = runVerifyStep({ runId: RUN_ID, upstreamHash }, { ...deps, outputs: refusing });
+
+    assert.ok(result.ok);
+    expect(result.value.outcome).toBe("failed");
+    expect(result.value.code).toBe("E_STORE_SCHEMA_TOO_NEW");
   });
 
   it("reports a store fault as a store fault, not as a claim nobody could support", () => {

@@ -16,6 +16,8 @@ import { CONFIG_DEFAULTS } from "../../packages/core/src/contracts/config.js";
 import type { Result } from "../../packages/core/src/domain/result.js";
 import { err } from "../../packages/core/src/domain/result.js";
 import type { AppError } from "../../packages/core/src/domain/errors.js";
+import { publishedReportFrom } from "../../packages/core/src/domain/report.js";
+import type { Report } from "../../packages/core/src/domain/report.js";
 import type { LlmPort } from "../../packages/core/src/ports/llm.js";
 import type { RunEvent } from "../../packages/core/src/domain/run-event.js";
 import type { RunStore } from "../../packages/core/src/ports/run-store.js";
@@ -80,8 +82,12 @@ export interface Harness {
   events(): readonly RunEvent[];
   /** Runs the pipeline once, as `run start` does. */
   start(): Promise<Result<PipelineOutcome, AppError>>;
-  /** The report the run stored, as it would be delivered. */
-  report(): unknown;
+  /**
+   * The report the run published — the gate's artifact, not the draft. A run that
+   * never passed the gate has none, which is exactly the distinction this returns
+   * rather than papers over (ADR-0021).
+   */
+  report(): Report | null;
 }
 
 const MODEL = "gpt-4o-mini";
@@ -215,9 +221,14 @@ export function createHarness(options: HarnessOptions): Harness {
     start: () => runPipeline(runId, deps),
 
     report: () => {
-      const stored = outputs.get(runId, "synthesize");
+      const stored = outputs.get(runId, "support-gate");
+      if (!stored.ok) {
+        return null;
+      }
 
-      return stored.ok ? stored.value.payload : null;
+      const published = publishedReportFrom(stored.value);
+
+      return published.ok ? published.value : null;
     },
   };
 }

@@ -63,6 +63,11 @@ describe("the report suite", () => {
       if (sample.citations === 0) {
         failures.push(`${sample.id}: the report cites none of the ${String(sample.recordable)} recorded passages`);
       }
+      // Every claim the gate published rests on a number its own reference list
+      // carries: the gate guarantees this, and the suite checks the guarantee
+      // rather than trusting it.
+      const listed = new Set(report.citations.map((citation) => citation.n));
+
       for (const section of report.sections) {
         if (section.claims.length === 0) {
           failures.push(`${sample.id}: "${section.title}" carries no claim`);
@@ -71,14 +76,26 @@ describe("the report suite", () => {
           if (claim.text.trim() === "") {
             failures.push(`${sample.id}: "${section.title}" has a claim that says nothing`);
           }
-          for (const line of claim.cites) {
-            if (!Number.isInteger(line) || line < 1 || line > report.shown.length) {
-              failures.push(
-                `${sample.id}: a claim cites line ${String(line)} of a ${String(report.shown.length)}-line block`,
-              );
+          if (claim.citations.length === 0) {
+            failures.push(`${sample.id}: "${section.title}" has a claim with no citation`);
+          }
+          for (const n of claim.citations) {
+            if (!listed.has(n)) {
+              failures.push(`${sample.id}: a claim cites [${String(n)}], which the reference list does not carry`);
             }
           }
         }
+      }
+      // The pages of a recording are the pages the run fetched, so every citation
+      // resolves and the gate refuses nothing: these ten reports are whole, not
+      // reports with the unsupported half shaken out of them.
+      if (report.unsupported.length > 0) {
+        failures.push(`${sample.id}: the gate refused ${String(report.unsupported.length)} claim(s) of its own draft`);
+      }
+      if (report.stats.unsupportedTotal !== 0 || report.stats.citationResolveRatio !== 1) {
+        failures.push(
+          `${sample.id}: the gate resolved ${String(report.stats.citationResolveRatio)} of its citations and refused ${String(report.stats.unsupportedTotal)}`,
+        );
       }
       if (sample.degraded.length > 0) {
         failures.push(`${sample.id}: a recorded run degraded — [${sample.degraded.join(", ")}]`);

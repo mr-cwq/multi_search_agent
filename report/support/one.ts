@@ -5,7 +5,6 @@ import { performance } from "node:perf_hooks";
 
 import {
   CONFIG_DEFAULTS,
-  claimDraftOf,
   citationOf,
   createMemoryRunStore,
   createMemoryStepOutputStore,
@@ -14,17 +13,17 @@ import {
   createScriptedLlmPort,
   createSemaphore,
   openCassetteStore,
+  publishedReportFrom,
   runPipeline,
   usageOf,
 } from "@msa/core";
 import type {
-  ClaimDraftReport,
-  Evidence,
+  Citation,
   LlmPort,
   PipelineOutcome,
+  Report,
   RetrieveDeps,
   RunEvent,
-  StepOutputStore,
   Usage,
 } from "@msa/core";
 
@@ -80,7 +79,8 @@ export interface Sample {
   /** Recorded passages the report could cite, and how many it actually cites. */
   readonly recordable: number;
   readonly citations: number;
-  readonly report: ClaimDraftReport | null;
+  /** What the gate published — not the draft the model wrote. */
+  readonly report: Report | null;
   readonly modelCalls: number;
   readonly pages: number;
   /** Model answers the run refused for their shape: must stay zero (ADR-0007). */
@@ -90,54 +90,23 @@ export interface Sample {
 }
 
 /**
- * Which `url#offset` each evidence id names, read off the round artifacts.
+ * How many distinct recorded passages the published report actually cites.
  *
- * A draft cites block **lines**, not ids, so turning its citations back into
- * passages takes two steps: the line into the manifest, the manifest entry into
- * the passage. Both come from what the run stored, so the identity compared below
- * is the run's own claim about what it read — which is the thing that has to match
- * the recording.
+ * The gate already resolved every citation to a `url#offset`, so the comparison is
+ * one step: the reference list entry the claim's number names, turned back into the
+ * identity the cassette recorded. The recording stays the source of truth, so a
+ * report that cites a page the run never read still fails instead of agreeing with
+ * itself.
  */
-function identitiesOf(
-  outputs: StepOutputStore,
-  runId: string,
-  events: readonly RunEvent[],
-): Map<string, string> {
-  const byId = new Map<string, string>();
-
-  for (const event of events) {
-    if (event.payload.type !== "step.created" || event.payload.step.kind !== "retrieve") {
-      continue;
-    }
-
-    const stored = outputs.get(runId, event.payload.step.id);
-    if (!stored.ok) {
-      continue;
-    }
-
-    const evidence = (stored.value.payload as { evidence?: unknown }).evidence;
-    if (!Array.isArray(evidence)) {
-      continue;
-    }
-
-    for (const passage of evidence as Evidence[]) {
-      byId.set(passage.id, citationOf(passage));
-    }
-  }
-
-  return byId;
-}
-
-/** How many distinct recorded passages the draft actually cites, through its manifest. */
-function citationsIn(draft: ClaimDraftReport, identities: Map<string, string>, recorded: ReadonlySet<string>): number {
+function citationsIn(report: Report, recorded: ReadonlySet<string>): number {
   const cited = new Set<string>();
 
-  for (const section of draft.sections) {
+  for (const section of report.sections) {
     for (const claim of section.claims) {
-      for (const line of claim.cites) {
-        const identity = identities.get(draft.shown[line - 1] ?? "");
+      for (const n of claim.citations) {
+        const identity = identityOf(report, n);
 
-        if (identity !== undefined && recorded.has(identity)) {
+        if (identity !== null && recorded.has(identity)) {
           cited.add(identity);
         }
       }
@@ -147,25 +116,33 @@ function citationsIn(draft: ClaimDraftReport, identities: Map<string, string>, r
   return cited.size;
 }
 
+/** The `url#offset` a reference-list entry names — the identity the cassette recorded. */
+function identityOfCitation(entry: Citation): string {
+  return citationOf({ url: entry.url, offset: entry.offset });
+}
+
+/** The identity a report's reference number names, or `null` for a number nobody listed. */
+function identityOf(report: Report, n: number): string | null {
+  const entry = report.citations.find((citation) => citation.n === n);
+
+  return entry === undefined ? null : identityOfCitation(entry);
+}
+
 /**
  * How many recorded passages this run could have cited: those the recording names
- * that also made it into the block the model was shown.
+ * that the report's reference list also names.
  *
  * Not the whole recording — a run that reads eight passages out of forty could not
  * cite the other thirty-two, and a ratio against them would read as a report
  * failing at something it was never given.
  */
-function recordableIn(
-  draft: ClaimDraftReport,
-  identities: Map<string, string>,
-  recorded: ReadonlySet<string>,
-): number {
+function recordableIn(report: Report, recorded: ReadonlySet<string>): number {
   const available = new Set<string>();
 
-  for (const evidenceId of draft.shown) {
-    const identity = identities.get(evidenceId);
+  for (const entry of report.citations) {
+    const identity = identityOfCitation(entry);
 
-    if (identity !== undefined && recorded.has(identity)) {
+    if (recorded.has(identity)) {
       available.add(identity);
     }
   }
@@ -317,9 +294,16 @@ export async function runOne(spec: QuestionSpec, root = repoRoot()): Promise<Run
 
   const listed = runs.listEvents(spec.id);
   const events = listed.ok ? listed.value : [];
-  const stored = outputs.get(spec.id, "synthesize");
-  const report = stored.ok ? claimDraftOf(stored.value.payload) : null;
-  const identities = identitiesOf(outputs, spec.id, events);
+  // The gate's artifact, not the draft: what the suite judges is what a reader is
+  // handed, and a draft is only what the model said (ADR-0021).
+  const stored = outputs.get(spec.id, "support-gate");
+  const published = stored.ok ? publishedReportFrom(stored.value) : null;
+  const report = published === null || !published.ok ? null : published.value;
+  if (published !== null && !published.ok) {
+    // A run whose report this build cannot read is not a run without a report; the
+    // suite has to fail on the version rather than on everything a null implies.
+    throw new Error(`${spec.id}: the published report is unreadable: ${published.error.code}`);
+  }
   const total: Usage = usageOf(events);
 
   return {
@@ -334,8 +318,8 @@ export async function runOne(spec: QuestionSpec, root = repoRoot()): Promise<Run
       degraded: ran.value.degraded,
       microUsd: total.microUsd,
       spentBy: spentByOf(events),
-      recordable: report === null ? 0 : recordableIn(report, identities, recorded),
-      citations: report === null ? 0 : citationsIn(report, identities, recorded),
+      recordable: report === null ? 0 : recordableIn(report, recorded),
+      citations: report === null ? 0 : citationsIn(report, recorded),
       report,
       modelCalls,
       pages,

@@ -64,6 +64,9 @@ describe("the order a run happens in", () => {
       "plan:succeeded",
       "retrieve-r1:succeeded",
       "synthesize:succeeded",
+      // The gate is a step of its own, so the report a run publishes is one the
+      // log says was judged, not one the writer graded itself.
+      "support-gate:succeeded",
     ]);
     // The plan's queries are the ones searched, in order: the plan owns them.
     expect(world.searches).toEqual(["fts5 ranking", "fts5 column weights", "fts5 external content"]);

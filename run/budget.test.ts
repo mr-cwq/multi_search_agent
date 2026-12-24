@@ -33,12 +33,6 @@ function turn(text: string, microUsd = 0): ScriptTurn {
   };
 }
 
-interface ReportArtifact {
-  readonly title: string;
-  readonly sections: readonly { readonly title: string; readonly claims: readonly { readonly text: string }[] }[];
-  readonly metadata: { readonly degraded: readonly string[]; readonly costUsd: string };
-}
-
 describe("running out of budget", () => {
   it("spends past what it set aside for the report, and the log says so", async () => {
     const world = createOfflineWorld({ host: HOST });
@@ -56,7 +50,7 @@ describe("running out of budget", () => {
     expect(outcome.status).toBe("degraded");
     expect(degradedReasons(harness.events())).toEqual(["budget_overrun"]);
 
-    const report = harness.report() as ReportArtifact | null;
+    const report = harness.report();
     expect(report).not.toBeNull();
     // The artifact is written before the settlement, so it cannot name an overrun it
     // has not caused yet: the log is where the overrun is disclosed, and the report
@@ -84,7 +78,7 @@ describe("running out of budget", () => {
     expect(outcome.status).toBe("degraded");
     expect(degradedReasons(harness.events())).toEqual(["no_budget_for_synthesis"]);
 
-    const report = harness.report() as ReportArtifact | null;
+    const report = harness.report();
     expect(report?.metadata.degraded).toEqual(["no_budget_for_synthesis"]);
     // The checklist is written from what was read; no model was asked for it.
     expect(report?.sections.length).toBeGreaterThan(0);

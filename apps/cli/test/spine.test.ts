@@ -183,6 +183,67 @@ function appendForInspect(runId: string): void {
   opened.value.close();
 }
 
+/**
+ * The gate's own judgement, written through the store's public API: a step that
+ * began and ended, with the numbers it counted. `msa inspect` sees only events, so
+ * this is what "the log says what was refused" means at the command level.
+ */
+function appendGateForInspect(runId: string): void {
+  const opened = openSqliteRunStore(dbPath);
+  if (!opened.ok) {
+    throw new Error(`could not open ${dbPath}: ${opened.error.message}`);
+  }
+
+  const store: RunStore = opened.value;
+  const step: Step = {
+    id: "support-gate",
+    runId,
+    kind: "support-gate",
+    inputHash: "sha256:def",
+    status: "pending",
+    attempts: 0,
+    createdAt: 1766401000000,
+  };
+
+  const appended = [
+    store.appendEvent(runId, {
+      eventId: "ev_gate_1",
+      at: 1766401000000,
+      payload: { type: "step.created", step },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_gate_2",
+      at: 1766401000500,
+      payload: { type: "step.status", stepId: step.id, status: "running", attempts: 1 },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_gate_3",
+      at: 1766401001000,
+      payload: {
+        type: "step.ended",
+        stepId: step.id,
+        outcome: "succeeded",
+        attempts: 1,
+        outputHash: "sha256:0a0a",
+        stats: {
+          claimsTotal: 3,
+          unsupportedTotal: 1,
+          citationResolveRatio: 2 / 3,
+          byReason: { no_citation: 0, missing_evidence: 1, offset_mismatch: 0, source_gone: 0 },
+        },
+      },
+    }),
+  ];
+
+  for (const result of appended) {
+    if (!result.ok) {
+      throw new Error(`append failed: ${result.error.code} ${result.error.message}`);
+    }
+  }
+
+  opened.value.close();
+}
+
 describe("msa inspect on a log with more to say", () => {
   it("prints how each attempt ended, what it cost, why it retried and what the run gave up", async () => {
     const created = await create("what does the log know?");
@@ -199,6 +260,22 @@ describe("msa inspect on a log with more to say", () => {
     expect(outcome.stdout).toMatch(/step\.ended .*outcome=succeeded attempts=2 usage=inputTokens=1200/);
     expect(outcome.stdout).toMatch(/run\.degraded .*reason=budget_query_halved round=2 detail="half the queries fit"/);
     expect(outcome.stdout).toMatch(/run\.heartbeat .*\d{4}-\d{2}-\d{2}T/);
+  });
+
+  it("prints what the gate vouched for and what it refused", async () => {
+    const created = await create("did the gate say anything?");
+    expect(created.code).toBe(0);
+    appendGateForInspect(created.id);
+
+    const outcome = await runCli(["inspect", created.id, "--db", dbPath], { env: ENV, cwd: workspace });
+
+    expect(outcome.code, outcome.stderr).toBe(0);
+    expect(outcome.stdout).toContain("step=support-gate kind=support-gate");
+    // The numbers the gate stored, on the line that reports the judgement: a reader
+    // of the log sees the refusal rate without fetching an artifact.
+    expect(outcome.stdout).toMatch(
+      /step\.ended .*step=support-gate outcome=succeeded attempts=1 .*claims=3 unsupported=1 resolved=0\.667/,
+    );
   });
 
   it("prints a row written by a newer build instead of dying on it", async () => {

@@ -11,6 +11,7 @@ import {
   createRun,
   createSemaphore,
   createSystemClock,
+  publishedReportFrom,
   runPipeline,
   usageOf,
 } from "@msa/core";
@@ -124,11 +125,17 @@ describe("the report suite, live", () => {
 
         const listed = runs.listEvents(`live_${spec.id}`);
         const events = listed.ok ? listed.value : [];
-        const stored = outputs.get(`live_${spec.id}`, "synthesize");
+        const stored = outputs.get(`live_${spec.id}`, "support-gate");
+        const read = stored.ok ? publishedReportFrom(stored.value) : null;
+        const published = read !== null && read.ok ? read.value : null;
         const report =
-          stored.ok && typeof stored.value.payload === "object" && stored.value.payload !== null
-            ? (stored.value.payload as { title?: unknown; sections?: unknown; metadata?: { pricingVersion?: unknown } })
-            : null;
+          published === null
+            ? null
+            : {
+                title: published.title,
+                sections: published.sections,
+                metadata: { pricingVersion: published.metadata.pricingVersion },
+              };
         const spent = usageOf(events);
 
         process.stdout.write(

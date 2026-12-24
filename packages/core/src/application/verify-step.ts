@@ -2,13 +2,13 @@ import type { AppError, AppErrorCode } from "../domain/errors.js";
 import { appError } from "../domain/errors.js";
 import { GATE_VERSION } from "../domain/claim.js";
 import type { ReportStats } from "../domain/claim.js";
-import { claimDraftOf, publishedReportOf, reportOf } from "../domain/report.js";
+import { claimDraftOf, publishedReportFrom, reportOf } from "../domain/report.js";
 import type { ClaimDraftReport, Report } from "../domain/report.js";
 import { err, ok } from "../domain/result.js";
 import type { Result } from "../domain/result.js";
 import type { StepOutcome } from "../domain/run-event.js";
 import type { Step } from "../domain/run.js";
-import { STEP_OUTPUT_SCHEMA_VERSION } from "../domain/step-output.js";
+import { currentPayload, STEP_OUTPUT_SCHEMA_VERSION } from "../domain/step-output.js";
 import {
   inputHashOf,
   stepCreatedEventId,
@@ -135,15 +135,30 @@ function draftOf(
 
   const stored = deps.outputs.get(runId, latest.id);
   if (!stored.ok) {
-    return err(
-      appError("E_STORE_NOT_FOUND", `${runId} ${latest.id} succeeded but its draft is missing`, {
-        stepId: latest.id,
-        reason: "draft_missing",
-      }),
-    );
+    // Only "the store says it is not there" is this step's own story. Any other
+    // refusal — a schema this build cannot read, a locked table — is the store's
+    // answer, and renaming it "draft missing" would send the operator to re-run a
+    // report that fails the same way.
+    return stored.error.code === "E_STORE_NOT_FOUND"
+      ? err(
+          appError("E_STORE_NOT_FOUND", `${runId} ${latest.id} succeeded but its draft is missing`, {
+            stepId: latest.id,
+            reason: "draft_missing",
+          }),
+        )
+      : err(stored.error);
   }
 
-  const draft = claimDraftOf(stored.value.payload);
+  // A row is not the same thing as a row this build can read. Asking for the
+  // payload first turns a rollback deploy over a newer database into
+  // `E_STORE_SCHEMA_TOO_NEW` — which says what happened — instead of a shape sniff
+  // that calls every field it does not recognise absent.
+  const readable = currentPayload(stored.value);
+  if (!readable.ok) {
+    return readable;
+  }
+
+  const draft = claimDraftOf(readable.value);
   if (draft === null) {
     return err(
       appError("E_STORE_NOT_FOUND", `${runId} ${latest.id} stored something that is not a draft report`, {
@@ -220,8 +235,26 @@ export function runVerifyStep(
 
     if (existing.status === "succeeded") {
       const stored = deps.outputs.get(input.runId, stepId.value);
-      const published = stored.ok ? publishedReportOf(stored.value.payload) : null;
-      if (published === null) {
+      if (!stored.ok) {
+        return stored.error.code === "E_STORE_NOT_FOUND"
+          ? err(
+              appError("E_STORE_NOT_FOUND", `${input.runId} ${stepId.value} succeeded but its report is missing`, {
+                stepId: stepId.value,
+                reason: "output_missing",
+              }),
+            )
+          : err(stored.error);
+      }
+
+      // A row this build cannot read is reported as the version problem it is, not
+      // as a missing report: the operator's next move is to run the build that
+      // wrote it, and "missing" would send them to re-run this one.
+      const published = publishedReportFrom(stored.value);
+      if (!published.ok) {
+        return published;
+      }
+
+      if (published.value === null) {
         return err(
           appError("E_STORE_NOT_FOUND", `${input.runId} ${stepId.value} succeeded but its report is missing`, {
             stepId: stepId.value,
@@ -238,7 +271,7 @@ export function runVerifyStep(
         // The verification already happened, and it degraded nothing then either.
         degrade: null,
         hasReport: true,
-        stats: published.stats,
+        stats: published.value.stats,
       });
     }
 
