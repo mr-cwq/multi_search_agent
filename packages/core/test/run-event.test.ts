@@ -134,6 +134,49 @@ describe("the end of one attempt", () => {
     expectErr(failure, "E_INPUT_INVALID_VALUE", "a failure with no code");
   });
 
+  it("refuses statistics whose breakdown does not add up to its total", () => {
+    // One judgement, one set of numbers: a `byReason` that does not sum to
+    // `unsupportedTotal` would give a dashboard and a reader two answers.
+    const mismatched = projectEvent(
+      folded(STARTED),
+      event(4, {
+        type: "step.ended",
+        stepId: STEP.id,
+        outcome: "succeeded",
+        attempts: 1,
+        stats: {
+          claimsTotal: 3,
+          unsupportedTotal: 2,
+          citationResolveRatio: 0.5,
+          byReason: { no_citation: 1, missing_evidence: 0, offset_mismatch: 0, source_gone: 0 },
+        },
+      }),
+    );
+
+    expectErr(mismatched, "E_INPUT_INVALID_VALUE", "a breakdown that does not add up");
+  });
+
+  it("keeps statistics that do add up, next to the outcome they describe", () => {
+    const stats = {
+      claimsTotal: 3,
+      unsupportedTotal: 1,
+      citationResolveRatio: 2 / 3,
+      byReason: { no_citation: 0, missing_evidence: 1, offset_mismatch: 0, source_gone: 0 },
+    } as const;
+
+    const snapshot = folded([
+      ...STARTED,
+      { type: "step.ended", stepId: STEP.id, outcome: "succeeded", attempts: 1, stats },
+    ]);
+
+    assert.equal(snapshot.steps[0]?.status, "succeeded");
+    assert.equal(
+      Object.hasOwn(snapshot.steps[0] ?? {}, "stats"),
+      false,
+      "the numbers live in the event, like the money next to them",
+    );
+  });
+
   it("refuses a success that carries a failure code", () => {
     const failure = projectEvent(
       folded(STARTED),

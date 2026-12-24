@@ -40,6 +40,11 @@ export const ERROR_REGISTRY: Readonly<Record<AppErrorCode, ErrorFacet>> = {
   // same queries would come back with the same nothing — and not an internal
   // fault, so the run ends `failed` with a reason rather than an apology.
   E_NO_EVIDENCE: { category: "policy", retryable: false, httpStatus: 422, exitCode: 1 },
+  // The model wrote claims and the gate refused every one of them. Distinct from
+  // `E_NO_EVIDENCE` because the fix is different: nothing was read is a search
+  // problem, everything was unsupported is a drafting problem, and a run that
+  // reports one as the other sends the reader to the wrong place (ADR-0021).
+  E_NO_SUPPORTED_CLAIM: { category: "policy", retryable: false, httpStatus: 422, exitCode: 1 },
   E_BUDGET_EXCEEDED: { category: "budget", retryable: false, httpStatus: 402, exitCode: 3 },
   E_CANCELLED: { category: "cancel", retryable: false, httpStatus: 499, exitCode: 4 },
   E_STORE_SCHEMA_TOO_NEW: { category: "internal", retryable: false, httpStatus: 500, exitCode: 1 },

@@ -70,6 +70,7 @@ const FAIL_REASON: Readonly<Record<AppErrorCode, SourceFailReason>> = {
   E_FETCH_TOO_LARGE: "failed",
   E_FETCH_BLOCKED: "failed",
   E_NO_EVIDENCE: "failed",
+  E_NO_SUPPORTED_CLAIM: "failed",
   E_FETCH_FAILED: "failed",
   E_BUDGET_EXCEEDED: "failed",
   E_CANCELLED: "failed",

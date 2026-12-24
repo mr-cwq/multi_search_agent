@@ -1,5 +1,5 @@
-import type { Citation, Claim, ClaimDraft, UnsupportedClaim } from "./claim.js";
-import { claimIdOf } from "./claim.js";
+import type { Citation, Claim, ClaimDraft, UnsupportedClaim, UnsupportedReason } from "./claim.js";
+import { claimIdOf, UNSUPPORTED_REASONS } from "./claim.js";
 import type { ReportStats } from "./claim.js";
 import type { Evidence } from "./evidence.js";
 import type { DegradeReason } from "./run-event.js";
@@ -246,6 +246,205 @@ export function reportOf(
   }));
 
   return { title, sections: named, ...rest };
+}
+
+/**
+ * Reads a stored artifact as the report the gate published, or `null` when it is
+ * something else.
+ *
+ * The counterpart of {@link claimDraftOf} and the one reader of this shape: the
+ * gate step uses it to answer "did I already publish a report", the read surface
+ * uses it to serve one, and the report suite uses it to read one back. It refuses
+ * a draft on purpose — a draft's numbers point into its own block, so reading it
+ * as a report would publish block lines as citation numbers, which is the exact
+ * mistake the gate exists to catch.
+ */
+export function publishedReportOf(payload: unknown): Report | null {
+  if (typeof payload !== "object" || payload === null) {
+    return null;
+  }
+
+  const record = payload as Record<string, unknown>;
+  if (typeof record["title"] !== "string") {
+    return null;
+  }
+
+  const sections = sectionsOf(record["sections"]);
+  const citations = citationsOf(record["citations"]);
+  const unsupported = unsupportedOf(record["unsupported"]);
+  const stats = statsOf(record["stats"]);
+  const metadata = record["metadata"];
+
+  if (sections === null || citations === null || unsupported === null || stats === null) {
+    return null;
+  }
+
+  if (typeof metadata !== "object" || metadata === null) {
+    return null;
+  }
+
+  return {
+    title: record["title"],
+    sections,
+    citations,
+    unsupported,
+    stats,
+    metadata: metadata as unknown as ReportMetadata,
+  };
+}
+
+/** Whether `reason` is one of the four refusals this build can publish. */
+function isReason(value: unknown): value is UnsupportedReason {
+  return typeof value === "string" && (UNSUPPORTED_REASONS as readonly string[]).includes(value);
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function numbersOf(value: unknown): readonly number[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+
+  const numbers = value.filter((entry): entry is number => isCount(entry));
+
+  return numbers.length === value.length ? numbers : null;
+}
+
+function sectionsOf(value: unknown): readonly ReportSection[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+
+  const sections: ReportSection[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) {
+      return null;
+    }
+
+    const section = entry as { title?: unknown; claims?: unknown };
+    if (typeof section.title !== "string" || !Array.isArray(section.claims)) {
+      return null;
+    }
+
+    const claims: Claim[] = [];
+    for (const listed of section.claims) {
+      if (typeof listed !== "object" || listed === null) {
+        return null;
+      }
+
+      const claim = listed as { id?: unknown; text?: unknown; citations?: unknown };
+      const citations = numbersOf(claim.citations);
+      if (typeof claim.id !== "string" || typeof claim.text !== "string" || citations === null) {
+        return null;
+      }
+
+      claims.push({ id: claim.id, text: claim.text, citations });
+    }
+
+    sections.push({ title: section.title, claims });
+  }
+
+  return sections;
+}
+
+function citationsOf(value: unknown): readonly Citation[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+
+  const citations: Citation[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) {
+      return null;
+    }
+
+    const listed = entry as Record<string, unknown>;
+    const { n, evidenceId, documentId, url, offset, quote, reachable } = listed;
+    if (!isCount(n) || n < 1) {
+      return null;
+    }
+
+    if (typeof evidenceId !== "string" || typeof documentId !== "string" || typeof url !== "string") {
+      return null;
+    }
+
+    if (!isCount(offset) || typeof quote !== "string") {
+      return null;
+    }
+
+    if (reachable !== null && typeof reachable !== "boolean") {
+      return null;
+    }
+
+    citations.push({ n, evidenceId, documentId, url, offset, quote, reachable });
+  }
+
+  return citations;
+}
+
+function unsupportedOf(value: unknown): readonly UnsupportedClaim[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+
+  const unsupported: UnsupportedClaim[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "object" || entry === null) {
+      return null;
+    }
+
+    const listed = entry as Record<string, unknown>;
+    const cites = numbersOf(listed["cites"]);
+    if (typeof listed["text"] !== "string" || !isReason(listed["reason"]) || cites === null) {
+      return null;
+    }
+
+    if (typeof listed["section"] !== "string") {
+      return null;
+    }
+
+    unsupported.push({ text: listed["text"], reason: listed["reason"], cites, section: listed["section"] });
+  }
+
+  return unsupported;
+}
+
+function statsOf(value: unknown): ReportStats | null {
+  if (typeof value !== "object" || value === null) {
+    return null;
+  }
+
+  const stats = value as Record<string, unknown>;
+  const byReason = stats["byReason"];
+  if (typeof byReason !== "object" || byReason === null) {
+    return null;
+  }
+
+  const counts: Record<string, number> = {};
+  for (const reason of UNSUPPORTED_REASONS) {
+    const count = (byReason as Record<string, unknown>)[reason];
+    if (!isCount(count)) {
+      return null;
+    }
+
+    counts[reason] = count;
+  }
+
+  const claimsTotal = stats["claimsTotal"];
+  const unsupportedTotal = stats["unsupportedTotal"];
+  const ratio = stats["citationResolveRatio"];
+  if (!isCount(claimsTotal) || !isCount(unsupportedTotal) || typeof ratio !== "number") {
+    return null;
+  }
+
+  return {
+    claimsTotal,
+    unsupportedTotal,
+    citationResolveRatio: ratio,
+    byReason: counts as unknown as Readonly<Record<UnsupportedReason, number>>,
+  };
 }
 
 /** One claim as a reader sees it: its sentence, then the numbers it rests on. */

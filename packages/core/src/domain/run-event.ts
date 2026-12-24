@@ -1,5 +1,6 @@
 import { appError } from "./errors.js";
 import type { AppError, AppErrorCode, AppErrorDetails } from "./errors.js";
+import type { ReportStats } from "./claim.js";
 import { err, ok } from "./result.js";
 import type { Result } from "./result.js";
 import type { Run, Step } from "./run.js";
@@ -94,6 +95,13 @@ export interface StepEndedPayload {
    * live nowhere (ADR-0012).
    */
   readonly detail?: string | undefined;
+  /**
+   * What the support gate counted, carried whole rather than folded into the
+   * artifact. A dashboard wants claim and refusal counts without fetching an
+   * output, and the artifact keeps the same numbers so the two cannot disagree
+   * about one judgement (ADR-0020).
+   */
+  readonly stats?: ReportStats | undefined;
 }
 
 export interface StepRetriedPayload {
@@ -415,9 +423,40 @@ function endStep(
     );
   }
 
+  if (payload.stats !== undefined && !plausibleStats(payload.stats)) {
+    return err(
+      invalidValue(
+        `step ${payload.stepId} ended carrying statistics that do not add up`,
+        { runId: event.runId, stepId: payload.stepId, stats: JSON.stringify(payload.stats) },
+      ),
+    );
+  }
+
   // The end is the move: exactly one of `step.status` and `step.ended` may
   // finish an attempt, and the transition table is what enforces that.
   return moveStep(current, event, payload.stepId, payload.outcome, payload.attempts);
+}
+
+/**
+ * Whether a `step.ended`'s statistics can be read back into the numbers they
+ * claim to be: whole counts, a ratio that is one, and a breakdown that adds up
+ * to the total it breaks down. The last rule is the one worth enforcing — two
+ * numbers that disagree about one judgement are worse than none.
+ */
+function plausibleStats(stats: ReportStats): boolean {
+  const counts = [stats.claimsTotal, stats.unsupportedTotal, ...Object.values(stats.byReason)];
+  if (!counts.every((count) => Number.isInteger(count) && count >= 0)) {
+    return false;
+  }
+
+  const summed = Object.values(stats.byReason).reduce((total, count) => total + count, 0);
+
+  return (
+    summed === stats.unsupportedTotal &&
+    Number.isFinite(stats.citationResolveRatio) &&
+    stats.citationResolveRatio >= 0 &&
+    stats.citationResolveRatio <= 1
+  );
 }
 
 /** Giving up on an attempt: the only event that may rewind a step. */

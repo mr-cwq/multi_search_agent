@@ -100,6 +100,26 @@ describe("how one event reads on a line", () => {
     );
   });
 
+  it("shows what the gate counted, so the refusal is readable without the artifact", () => {
+    assert.equal(
+      line(6, {
+        type: "step.ended",
+        stepId: "support-gate",
+        outcome: "succeeded",
+        attempts: 1,
+        outputHash: "sha256:9a2b",
+        stats: {
+          claimsTotal: 7,
+          unsupportedTotal: 2,
+          citationResolveRatio: 0.5,
+          byReason: { no_citation: 1, missing_evidence: 1, offset_mismatch: 0, source_gone: 0 },
+        },
+      }),
+      "6  step.ended  2026-01-22T09:30:00.000Z  step=support-gate outcome=succeeded attempts=1 " +
+        "output=sha256:9a2b claims=7 unsupported=2 resolved=0.500",
+    );
+  });
+
   it("shows why a step is being tried again, and how long it waited", () => {
     assert.equal(
       line(5, {

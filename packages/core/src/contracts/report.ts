@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import type { Claim, Citation } from "../domain/claim.js";
+import type { Claim, Citation, ReportStats } from "../domain/claim.js";
 import { appError } from "../domain/errors.js";
 import type { AppError } from "../domain/errors.js";
 import { REPORT_BOUNDS } from "../domain/report.js";
@@ -126,6 +126,28 @@ export const CitationSchema = z
 
 export const CLAIM_KEYS: readonly string[] = Object.keys(ClaimSchema.shape);
 export const CITATION_KEYS: readonly string[] = Object.keys(CitationSchema.shape);
+
+/**
+ * The report's own numbers, as published: every reason always present, so a
+ * dashboard's series does not appear and disappear as a run happens to refuse
+ * nothing. The same shape rides on `step.ended`, which is why it is a contract
+ * and not two private counters.
+ */
+export const ReportStatsSchema = z
+  .object({
+    claimsTotal: z.number().int().nonnegative(),
+    unsupportedTotal: z.number().int().nonnegative(),
+    citationResolveRatio: z.number().min(0).max(1),
+    byReason: z
+      .object({
+        no_citation: z.number().int().nonnegative(),
+        missing_evidence: z.number().int().nonnegative(),
+        offset_mismatch: z.number().int().nonnegative(),
+        source_gone: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict() satisfies z.ZodType<ReportStats>;
 
 export function parseClaim(input: unknown): Result<Claim, AppError> {
   return parseWithSchema(ClaimSchema, "claim", input);

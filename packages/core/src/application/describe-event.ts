@@ -52,6 +52,14 @@ function detailOf(payload: RunEventPayload): string {
       if (payload.outputHash !== undefined) {
         parts.push(`output=${payload.outputHash}`);
       }
+      if (payload.stats !== undefined) {
+        // The gate's numbers, on the line that reports the judgement: a reader of
+        // the log sees what was refused without fetching an artifact.
+        const { claimsTotal, unsupportedTotal, citationResolveRatio } = payload.stats;
+        parts.push(
+          `claims=${String(claimsTotal)} unsupported=${String(unsupportedTotal)} resolved=${citationResolveRatio.toFixed(3)}`,
+        );
+      }
 
       return parts.join(" ");
     }

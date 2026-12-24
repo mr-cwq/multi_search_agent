@@ -19,6 +19,7 @@ import type {
 import type { Usage } from "../domain/usage.js";
 
 import { parseWithSchema } from "./parse.js";
+import { ReportStatsSchema } from "./report.js";
 import { RunSchema, StepSchema } from "./run.js";
 
 /**
@@ -70,6 +71,7 @@ export const StepEndedPayloadSchema = z
     outputHash: z.string().min(1).optional(),
     pricingVersion: z.string().min(1).optional(),
     detail: z.string().min(1).optional(),
+    stats: ReportStatsSchema.optional(),
   })
   .strict() satisfies z.ZodType<StepEndedPayload>;
 
