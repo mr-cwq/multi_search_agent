@@ -2,6 +2,8 @@
 
 `pnpm test` 问「每个单元是否还成立」，Regression Set 问「是否还读到同样的段落」，`run/`（`pnpm test:run`）问「一条 Run 是否还闭环」。三者不可互相替代，所以第三套单独存在：它的每一条断言都必须跨过调度器、三个 Step Runner 与真实存储，而这一点正是单元测试结构上看不见的东西。
 
+标题里的「三套」是写下这个 ADR 时的数目：S3 加了第四套 `claims/`，问「闸门有没有说错原因码」，见文末「第四套」一节。
+
 ## 为什么不是「多加几个集成测试」
 
 前两套各自的盲区是具体的：
@@ -17,9 +19,17 @@
 2. **假时钟**。退避序列断言 500/1000，而不等 1.5 秒：等待变成可读的数字（`clock.waits`），不是一段熬过去的时间。
 3. **`kill` 也是真的**。`run/support/run-child.mjs` 是一个真子进程，写真的 SQLite，被 `SIGKILL`（Windows 上是 `TerminateProcess`，语义相同）之后由第二个进程 `resume` 收尾。它是唯一的 `.mjs`，因为 `spawn` 与 `SIGKILL` 之间没有东西替它转译 TS——这也是整套里唯一需要 `pnpm build` 的文件。
 
+## 第四套：`claims/`（S3）
+
+闸门落地后多了第四套，`pnpm test:claims`，问的是**闸门自己有没有说错话**：一条 claim 被剔除时，回来的原因码是不是那一个（`no_citation` / `missing_evidence` / `offset_mismatch` / `source_gone`），以及一处坏数据会不会连坐同批的好 claim。它不进 `pnpm test`，因为它问的不是「单元是否成立」，而是四个码的边界。
+
+它的夹具遵守同一条纪律：**只坏数据，不坏代码**。给证据库套一层装饰器，让一条 evidence 的 offset 偏一位、或让它所在的页面读不出来；另有一条用例在真 SQLite 文件上 `UPDATE evidence SET char_offset = char_offset + 1`，证明适配器写下的行就是闸门读到的行。零密钥、零 socket，整轮 1 秒内。
+
+那条改库的用例要自己说 SQL，所以根 `package.json` 也声明了 `better-sqlite3` 与它的类型（与 `packages/core` 同一版本，不是新包）：pnpm 不共享依赖，根级套件只能自己声明。白名单在 `test/guards/package-contract.test.ts` 里同步登记。
+
 ## Consequences
 
 - 编排层的行为变更必须能在 `run/` 里表达；做不到，说明那个行为还没接在约定接缝上。
-- 一条用例失败时先问它属于哪一套，而不是先怀疑夹具：三套的失败含义不同。
-- `gate:s2` 把 `test:run` 与 `test`、`test:eval` 并列，因为它们回答的不是同一个问题（ADR-0017 的 gate 链）。
+- 一条用例失败时先问它属于哪一套，而不是先怀疑夹具：四套的失败含义不同。
+- `gate:s2` 把 `test:run` 与 `test`、`test:eval` 并列，因为它们回答的不是同一个问题（ADR-0017 的 gate 链）。`claims/` 由 `gate:s3` 单独一步收进闸门，理由相同。
 - 子进程用例让「进程死掉之后的日志」变成可测对象：`running` 的 Step、丢失的产物、游标位置，全都能在下一进程里断言。

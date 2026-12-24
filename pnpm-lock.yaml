@@ -188,12 +188,18 @@ importers:
 
   .:
     devDependencies:
+      '@types/better-sqlite3':
+        specifier: ^9.6.0
+        version: 9.6.0
       '@types/node':
         specifier: ^26.6.12
         version: 26.6.12
       '@vitest/coverage-v8':
         specifier: ^5.1.2
         version: 5.1.2(vitest@5.1.2)
+      better-sqlite3:
+        specifier: ^13.2.0
+        version: 13.2.0
       eslint:
         specifier: ^10.17.0
         version: 10.17.0

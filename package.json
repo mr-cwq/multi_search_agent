@@ -16,6 +16,7 @@
     "test:eval": "vitest run --config vitest.eval.config.ts",
     "test:run": "vitest run --config vitest.run.config.ts",
     "test:report": "vitest run --config vitest.report.config.ts",
+    "test:claims": "vitest run --config vitest.claims.config.ts",
     "test:report:live": "vitest run --config vitest.report-live.config.ts",
     "test:live": "vitest run --config vitest.live.config.ts",
     "eval:seed": "vitest run --config vitest.seed.config.ts",
@@ -29,8 +30,10 @@
     "msa": "node apps/cli/dist/index.js"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
+    "better-sqlite3": "^13.2.0",
     "eslint": "^10.17.0",
     "typescript": "5.9.3",
     "typescript-eslint": "^8.77.0",
