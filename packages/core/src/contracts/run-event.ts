@@ -4,7 +4,7 @@ import { APP_ERROR_CODES } from "../domain/errors.js";
 import type { AppError } from "../domain/errors.js";
 import type { CounterSample, HistogramSample } from "../domain/metrics.js";
 import type { Result } from "../domain/result.js";
-import { DEGRADE_REASONS, RETRY_CLASSES, STEP_OUTCOMES } from "../domain/run-event.js";
+import { STEP_REOPEN_CAUSES, DEGRADE_REASONS, RETRY_CLASSES, STEP_OUTCOMES } from "../domain/run-event.js";
 import type {
   RunCreatedPayload,
   RunDegradedPayload,
@@ -93,7 +93,9 @@ export const StepReopenedPayloadSchema = z
     type: z.literal("step.reopened"),
     stepId: z.string().min(1),
     attempt: z.number().int().min(2),
-    cause: z.string().min(1),
+    // A closed list, because the cause is a metric label: free text would grow a
+    // series per spelling, and an unknown one is a contract violation, not data.
+    cause: z.enum(STEP_REOPEN_CAUSES),
   })
   .strict() satisfies z.ZodType<StepReopenedPayload>;
 

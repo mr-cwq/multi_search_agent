@@ -48,6 +48,8 @@ const METADATA: DraftMetadata = {
 const STATS: ReportStats = {
   claimsTotal: 2,
   unsupportedTotal: 0,
+  citationOffered: 2,
+  citationResolved: 2,
   citationResolveRatio: 1,
   byReason: { no_citation: 0, missing_evidence: 0, offset_mismatch: 0, source_gone: 0 },
 };
@@ -143,7 +145,14 @@ describe("the published report", () => {
       "reachable",
     ]);
     expect(Object.keys(report.unsupported[0] ?? {})).toEqual(["text", "reason", "cites", "section"]);
-    expect(Object.keys(report.stats)).toEqual(["claimsTotal", "unsupportedTotal", "citationResolveRatio", "byReason"]);
+    expect(Object.keys(report.stats)).toEqual([
+    "claimsTotal",
+    "unsupportedTotal",
+    "citationOffered",
+    "citationResolved",
+    "citationResolveRatio",
+    "byReason",
+  ]);
     expect(Object.keys(report.stats.byReason)).toEqual([
       "no_citation",
       "missing_evidence",
@@ -309,6 +318,8 @@ describe("the report as a document", () => {
       stats: {
         claimsTotal: 1,
         unsupportedTotal: 0,
+        citationOffered: 1,
+        citationResolved: 0,
         citationResolveRatio: 0,
         byReason: { no_citation: 0, missing_evidence: 0, offset_mismatch: 0, source_gone: 0 },
       },
@@ -347,6 +358,8 @@ describe("the report as a document", () => {
         '  "stats": {',
         '    "claimsTotal": 1,',
         '    "unsupportedTotal": 0,',
+        '    "citationOffered": 1,',
+        '    "citationResolved": 0,',
         '    "citationResolveRatio": 0,',
         '    "byReason": {',
         '      "no_citation": 0,',

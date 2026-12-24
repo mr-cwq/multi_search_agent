@@ -126,13 +126,23 @@ export interface StepRetriedPayload {
  * gone (ADR-0017). Folding them would make "how often did the store lose an
  * output" unanswerable, and that is the number this event exists to report.
  */
+/**
+ * Why a finished step is open again. A closed list for the same reason the retry
+ * classes are: the cause is counted, and a label fed from free text grows a series
+ * per spelling. One value today — the log claimed a product the table does not
+ * have (ADR-0017) — and a second one would be a reviewed change, not a typo.
+ */
+export const STEP_REOPEN_CAUSES = ["output_missing"] as const;
+
+export type StepReopenCause = (typeof STEP_REOPEN_CAUSES)[number];
+
 export interface StepReopenedPayload {
   readonly type: "step.reopened";
   readonly stepId: string;
   /** The attempt about to run: always one more than the one whose product is missing. */
   readonly attempt: number;
   /** Why the step is open again. A code, not a sentence, so it can be counted. */
-  readonly cause: string;
+  readonly cause: StepReopenCause;
 }
 
 /**
@@ -589,12 +599,14 @@ function reopenStep(
   event: RunEvent,
   payload: StepReopenedPayload,
 ): Result<RunSnapshot, AppError> {
-  if (payload.cause.trim() === "") {
+  if (!STEP_REOPEN_CAUSES.includes(payload.cause)) {
+    const causes = STEP_REOPEN_CAUSES.join("/");
+
     return err(
-      invalidValue(`step ${payload.stepId} reopened for no stated reason`, {
-        runId: event.runId,
-        stepId: payload.stepId,
-      }),
+      invalidValue(
+        `step ${payload.stepId} reopened for ${String(payload.cause)}, only ${causes} is a reason`,
+        { runId: event.runId, stepId: payload.stepId },
+      ),
     );
   }
 

@@ -8,6 +8,7 @@ import {
   MODEL_SLOTS,
   appError,
   beatRun,
+  collectMetrics,
   createBraveSearchPort,
   createCassetteCollector,
   createLlmFromConfig,
@@ -86,6 +87,7 @@ const USAGE = [
   "  run resume <run-id>     continue a run from its log, where it stopped",
   "  run report <run-id>     print the report a run published (Markdown, or --json)",
   "  inspect <run-id>        print a run's status and event timeline",
+  "  metrics                 print every run's metrics as Prometheus text",
   "  search --query <text>   search the web and print the hits as JSON",
   "  eval record             run one question live and write a cassette",
   "",
@@ -796,6 +798,32 @@ async function searchCommand(values: Values): Promise<number> {
 }
 
 /**
+ * The read half of the metrics, without a server: the same fold `/metrics`
+ * serves, printed to stdout (ADR-0023).
+ *
+ * Printing rather than writing a file is what makes it usable in a pipeline —
+ * `msa metrics | promtool check metrics`, a diff between two databases, a cron
+ * job that scrapes the file into a textfile collector — and it is why this prints
+ * bytes rather than a summary: two read surfaces that disagreed about a header or
+ * a newline would be two answers to one question.
+ */
+async function metricsCommand(values: Values): Promise<number> {
+  return withStore(values, (store) => {
+    const collected = collectMetrics({
+      source: store,
+      build: { version: APP_VERSION, node: process.version },
+    });
+    if (!collected.ok) {
+      return report(collected.error);
+    }
+
+    process.stdout.write(collected.value.render());
+
+    return 0;
+  });
+}
+
+/**
  * Recording a cassette from a live run: the whole production chain — a real key,
  * a real provider, real sockets, robots.txt and politeness included — with the
  * two ports that touch the outside world wrapped so their answers are kept.
@@ -915,6 +943,10 @@ async function main(argv: readonly string[]): Promise<number> {
       return argument === "record" ? evalRecordCommand(values) : unknownCommand();
     case "inspect":
       return inspectCommand(values, argument);
+    case "metrics":
+      // No argument: the fold covers every run, and narrowing it would be a second
+      // way to ask the same question.
+      return argument === undefined ? metricsCommand(values) : unknownCommand();
     default:
       return unknownCommand();
   }

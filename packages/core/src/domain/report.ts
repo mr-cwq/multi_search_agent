@@ -466,14 +466,27 @@ function statsOf(value: unknown): ReportStats | null {
 
   const claimsTotal = stats["claimsTotal"];
   const unsupportedTotal = stats["unsupportedTotal"];
+  const offered = stats["citationOffered"];
+  const resolved = stats["citationResolved"];
   const ratio = stats["citationResolveRatio"];
   if (!isCount(claimsTotal) || !isCount(unsupportedTotal) || typeof ratio !== "number") {
+    return null;
+  }
+  // Absent in a report this build's predecessor wrote: the two counts were added
+  // after the shape, so a reader that demands them would refuse a report it can
+  // otherwise read whole. The ratio stays the authority on the pair that is there.
+  if (offered !== undefined && !isCount(offered)) {
+    return null;
+  }
+  if (resolved !== undefined && !isCount(resolved)) {
     return null;
   }
 
   return {
     claimsTotal,
     unsupportedTotal,
+    citationOffered: offered ?? 0,
+    citationResolved: resolved ?? 0,
     citationResolveRatio: ratio,
     byReason: counts as unknown as Readonly<Record<UnsupportedReason, number>>,
   };

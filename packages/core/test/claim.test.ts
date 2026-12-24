@@ -48,6 +48,8 @@ describe("deciding that a report refused too much", () => {
   const stats = (kept: number, refused: number): ReportStats => ({
     claimsTotal: kept,
     unsupportedTotal: refused,
+    citationOffered: kept,
+    citationResolved: kept,
     citationResolveRatio: 1,
     byReason: { no_citation: refused, missing_evidence: 0, offset_mismatch: 0, source_gone: 0 },
   });

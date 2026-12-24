@@ -1,5 +1,7 @@
-import type { AppErrorCode } from "../domain/errors.js";
 import { appError } from "../domain/errors.js";
+import type { AppErrorCode } from "../domain/errors.js";
+import { METRIC_FAMILIES, METRIC_NAMES } from "../domain/metric-inventory.js";
+import type { MetricFamily } from "../domain/metric-inventory.js";
 
 import type { MetricsRegistry } from "./metrics.js";
 
@@ -33,9 +35,9 @@ export const EVIDENCE_KINDS = ["kept", "near_duplicate"] as const;
 export type EvidenceKind = (typeof EVIDENCE_KINDS)[number];
 
 export const RETRIEVAL_METRIC_NAMES = {
-  sourceHit: "msa_source_hit_total",
-  sourceFail: "msa_source_fail_total",
-  fetchBytes: "msa_fetch_bytes_total",
+  sourceHit: METRIC_NAMES.sourceHitTotal,
+  sourceFail: METRIC_NAMES.sourceFailTotal,
+  fetchBytes: METRIC_NAMES.fetchBytesTotal,
   evidenceCount: "msa_evidence_count",
 } as const;
 
@@ -92,22 +94,30 @@ export interface RetrievalMetricsAdapter {
   evidence(kept: number, nearDuplicates: number): void;
 }
 
+/**
+ * The family's text, as the inventory declares it. Registering the same name with
+ * a different help line would publish two descriptions of one metric — the read
+ * side and the run side both register these three.
+ */
+function familySpec(name: string): MetricFamily {
+  const spec = METRIC_FAMILIES.find((family) => family.name === name);
+  if (spec === undefined) {
+    throw appError("E_INTERNAL", `${name} is missing from the metric inventory`);
+  }
+
+  return spec;
+}
+
 export function createRetrievalMetrics(registry: MetricsRegistry): RetrievalMetricsAdapter {
-  const sourceHit = registry.counter(
-    RETRIEVAL_METRIC_NAMES.sourceHit,
-    "Queries asked of a source, by whether any hit came back",
-    ["outcome"],
-  );
-  const sourceFail = registry.counter(
-    RETRIEVAL_METRIC_NAMES.sourceFail,
-    "Queries a source failed to answer, by reason",
-    ["reason"],
-  );
-  const fetchBytes = registry.counter(
-    RETRIEVAL_METRIC_NAMES.fetchBytes,
-    "Decoded bytes of pages that reached extraction",
-    ["kind"],
-  );
+  const hitSpec = familySpec(RETRIEVAL_METRIC_NAMES.sourceHit);
+  const failSpec = familySpec(RETRIEVAL_METRIC_NAMES.sourceFail);
+  const bytesSpec = familySpec(RETRIEVAL_METRIC_NAMES.fetchBytes);
+
+  const sourceHit = registry.counter(hitSpec.name, hitSpec.help, hitSpec.labelNames);
+  const sourceFail = registry.counter(failSpec.name, failSpec.help, failSpec.labelNames);
+  const fetchBytes = registry.counter(bytesSpec.name, bytesSpec.help, bytesSpec.labelNames);
+  // The gauge is not in the inventory: it describes the moment of a scrape, and a
+  // ledger has no place for a value that is only true while the process works.
   const evidenceCount = registry.gauge(
     RETRIEVAL_METRIC_NAMES.evidenceCount,
     "Passages kept, and passages lost to a page that read as a near-duplicate",

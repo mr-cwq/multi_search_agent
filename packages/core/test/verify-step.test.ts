@@ -251,6 +251,8 @@ describe("the support-gate step", () => {
       unsupportedTotal: 1,
       // Three citations were offered and two resolved: the refused claim's line 9
       // is still a citation the model made, and still one that did not resolve.
+      citationOffered: 3,
+      citationResolved: 2,
       citationResolveRatio: 2 / 3,
       byReason: { no_citation: 0, missing_evidence: 1, offset_mismatch: 0, source_gone: 0 },
     });

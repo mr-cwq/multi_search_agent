@@ -5,7 +5,7 @@ import { describe, it } from "vitest";
 import type { AppError, AppErrorCode } from "../src/domain/errors.js";
 import type { Result } from "../src/domain/result.js";
 import { projectEvent } from "../src/domain/run-event.js";
-import type { RunEvent, RunEventPayload, RunMetricsPayload, RunSnapshot } from "../src/domain/run-event.js";
+import type { RunEvent, RunEventPayload, RunMetricsPayload, RunSnapshot, StepReopenCause } from "../src/domain/run-event.js";
 import type { Run, Step } from "../src/domain/run.js";
 
 /**
@@ -147,6 +147,8 @@ describe("the end of one attempt", () => {
         stats: {
           claimsTotal: 3,
           unsupportedTotal: 2,
+          citationOffered: 4,
+          citationResolved: 2,
           citationResolveRatio: 0.5,
           byReason: { no_citation: 1, missing_evidence: 0, offset_mismatch: 0, source_gone: 0 },
         },
@@ -160,6 +162,8 @@ describe("the end of one attempt", () => {
     const stats = {
       claimsTotal: 3,
       unsupportedTotal: 1,
+      citationOffered: 3,
+      citationResolved: 2,
       citationResolveRatio: 2 / 3,
       byReason: { no_citation: 0, missing_evidence: 1, offset_mismatch: 0, source_gone: 0 },
     } as const;
@@ -413,11 +417,11 @@ describe("opening a finished step whose output went missing", () => {
     );
   });
 
-  it("refuses a reopen that does not say why", () => {
+  it("refuses a reopen whose cause is not one the domain lists", () => {
     expectErr(
-      projectEvent(folded(SUCCEEDED_IN_RUNNING), event(6, { ...REOPEN, cause: "  " })),
+      projectEvent(folded(SUCCEEDED_IN_RUNNING), event(6, { ...REOPEN, cause: "lost" as StepReopenCause })),
       "E_INPUT_INVALID_VALUE",
-      "no stated reason",
+      "only output_missing is a reason",
     );
   });
 

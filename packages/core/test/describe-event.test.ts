@@ -111,6 +111,8 @@ describe("how one event reads on a line", () => {
         stats: {
           claimsTotal: 7,
           unsupportedTotal: 2,
+          citationOffered: 6,
+          citationResolved: 3,
           citationResolveRatio: 0.5,
           byReason: { no_citation: 1, missing_evidence: 1, offset_mismatch: 0, source_gone: 0 },
         },

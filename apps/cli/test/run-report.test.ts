@@ -95,6 +95,8 @@ function reportWith(kept: number): Report {
       stats: {
         claimsTotal: kept,
         unsupportedTotal: 0,
+        citationOffered: kept,
+        citationResolved: kept,
         citationResolveRatio: 1,
         byReason: { no_citation: 0, missing_evidence: 0, offset_mismatch: 0, source_gone: 0 },
       },

@@ -226,6 +226,10 @@ export function judgeSupport(input: GateInput, resolve: ResolveEvidence): GateRe
     stats: {
       claimsTotal: kept.length,
       unsupportedTotal: unsupported.length,
+      // The two counts the ratio is made of, kept apart so a scrape can add them up
+      // without dividing: a dashboard cannot recover integers from a float.
+      citationOffered: offered,
+      citationResolved: resolvedOffers,
       // No citation offered is no citation failed: a report nobody could check is
       // resolved by definition, and refusing to name a ratio would read as worse.
       citationResolveRatio: offered === 0 ? 1 : resolvedOffers / offered,

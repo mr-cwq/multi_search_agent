@@ -4,10 +4,11 @@ import {
   APP_VERSION,
   MetricsRegistry,
   PROMETHEUS_CONTENT_TYPE,
+  collectMetrics,
   createSystemClock,
   httpStatusFor,
   isAppError,
-  registerBuildInfo,
+  registerMetricFamilies,
 } from "@msa/core";
 import type { Clock, RunStore, StepOutputStore } from "@msa/core";
 
@@ -35,11 +36,6 @@ export interface ServerOptions {
    * with the run log it read a line earlier.
    */
   readonly outputs: StepOutputStore;
-  /**
-   * Defaults to a fresh registry. Passing one in is how a test shows that a
-   * duplicate family fails the start instead of quietly overwriting it.
-   */
-  readonly metrics?: MetricsRegistry;
   /** Defaults to the system clock; a test passes a fake so a stream costs no seconds. */
   readonly clock?: Clock;
   /** How often a silent stream beats, and how often it looks at the log. */
@@ -47,12 +43,14 @@ export interface ServerOptions {
 }
 
 export function buildServer(options: ServerOptions): FastifyInstance {
-  const metrics = options.metrics ?? new MetricsRegistry();
   const clock = options.clock ?? createSystemClock();
   const watch = options.watch ?? {};
-  // Registration happens at start on purpose: a clash must fail here, not on the
-  // first scrape.
-  registerBuildInfo(metrics, { version: APP_VERSION, node: process.version });
+  const build = { version: APP_VERSION, node: process.version };
+
+  // A registration mistake is a startup failure, not a scrape that 500s forever:
+  // the probe uses one throwaway registry to prove the families can be registered,
+  // and spends nothing else (the scrape itself re-reads the store every time).
+  registerMetricFamilies(new MetricsRegistry());
 
   const server = Fastify({ logger: false });
 
@@ -81,9 +79,25 @@ export function buildServer(options: ServerOptions): FastifyInstance {
 
   server.get("/healthz", () => ({ status: "ok" }));
 
-  server.get("/metrics", (_request, reply) =>
-    reply.type(PROMETHEUS_CONTENT_TYPE).send(metrics.render()),
-  );
+  /**
+   * The scrape is derived from the logs at the moment it is asked for, not kept
+   * in this process: a number with no dimension is a fold over events, and a
+   * process-wide counter would answer "what has this server seen" instead of
+   * "what do these runs say" (ADR-0023). `msa metrics` renders the same fold, and
+   * a test holds the two bodies to the same bytes.
+   */
+  server.get("/metrics", (_request, reply) => {
+    const collected = collectMetrics({ source: options.store, build });
+
+    if (!collected.ok) {
+      return reply.code(httpStatusFor(collected.error.code)).send({
+        code: collected.error.code,
+        message: collected.error.message,
+      });
+    }
+
+    return reply.type(PROMETHEUS_CONTENT_TYPE).send(collected.value.render());
+  });
 
   registerRunRoutes(server, {
     store: options.store,

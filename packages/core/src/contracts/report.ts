@@ -137,6 +137,11 @@ export const ReportStatsSchema = z
   .object({
     claimsTotal: z.number().int().nonnegative(),
     unsupportedTotal: z.number().int().nonnegative(),
+    // Defaulted rather than required so a report written before these counts
+    // existed still parses: the ratio was there and is still the authority on the
+    // two it was made from, so an absent pair reads as "not counted", not as broken.
+    citationOffered: z.number().int().nonnegative().default(0),
+    citationResolved: z.number().int().nonnegative().default(0),
     citationResolveRatio: z.number().min(0).max(1),
     byReason: z
       .object({

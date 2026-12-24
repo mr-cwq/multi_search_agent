@@ -1,6 +1,9 @@
 import { appError } from "../domain/errors.js";
+import type { MetricKind } from "../domain/metric-inventory.js";
 import { COUNTER_SUFFIX, METRIC_NAMESPACE, isMetricName } from "../domain/metrics.js";
 import type { CounterSample, HistogramSample, MetricsSnapshot } from "../domain/metrics.js";
+
+export type { MetricKind } from "../domain/metric-inventory.js";
 
 /**
  * The metrics port and its one output format. Every metric goes through this
@@ -31,8 +34,6 @@ const LABEL_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 export interface Labels {
   readonly [name: string]: string;
 }
-
-export type MetricKind = "counter" | "gauge" | "histogram";
 
 /** Monotonic total: only ever goes up, and a negative step is a bug, not a measurement. */
 export interface Counter {
@@ -356,6 +357,86 @@ export class MetricsRegistry {
     }
 
     return { counters, histograms };
+  }
+
+  /**
+   * Folds a snapshot somebody else took — a Run's own ledger, read back out of
+   * its log — into this registry.
+   *
+   * This is the other half of ADR-0023: the process that ran the Run observed the
+   * numbers with a dimension, and a scrape in another process can only report them
+   * by adding them in. Counters add; histograms add bucket by bucket, with the sum
+   * and count beside them, so a merged histogram still satisfies "the `+Inf` bucket
+   * is the count".
+   *
+   * A family this registry does not know is skipped rather than widened. A log is
+   * append-only, so a scrape placed in front of an older database may meet a family
+   * a previous build wrote and this one does not publish; the scrape reports what
+   * this build declares, and silently learning a family from data would break the
+   * one-list-of-families rule the inventory exists to keep. The reverse — a known
+   * family with a different shape — is a contradiction between the writer and this
+   * build, so it throws: merging it would make the numbers mean two things.
+   */
+  merge(snapshot: MetricsSnapshot): void {
+    for (const sample of snapshot.counters) {
+      const family = this.#families.get(sample.family);
+      if (family === undefined) {
+        continue;
+      }
+      if (family.kind !== "counter") {
+        reject(`${sample.family} was written as a counter but is registered as a ${family.kind}`);
+      }
+
+      const labels = checkLabels(family, sample.labels);
+      const key = labelKey(labels, family.labelNames);
+      const current = family.samples.get(key);
+
+      family.samples.set(key, { labels, value: (current?.value ?? 0) + sample.value });
+    }
+
+    for (const sample of snapshot.histograms) {
+      const family = this.#families.get(sample.family);
+      if (family === undefined) {
+        continue;
+      }
+      if (family.kind !== "histogram") {
+        reject(`${sample.family} was written as a histogram but is registered as a ${family.kind}`);
+      }
+      if (sample.bounds.length !== family.buckets.length) {
+        reject(
+          `${sample.family} was written with ${String(sample.bounds.length)} buckets but is registered with ${String(family.buckets.length)}`,
+        );
+      }
+      if (sample.bucketCounts.length !== sample.bounds.length) {
+        reject(
+          `${sample.family} was written with ${String(sample.bucketCounts.length)} counts for ${String(sample.bounds.length)} buckets`,
+        );
+      }
+      sample.bounds.forEach((bound, index) => {
+        if (bound !== family.buckets[index]) {
+          reject(
+            `${sample.family} was written with a bucket bound of ${String(bound)} where this build registered ${String(family.buckets[index])}`,
+          );
+        }
+      });
+
+      const labels = checkLabels(family, sample.labels);
+      const key = labelKey(labels, family.labelNames);
+      const series: HistogramSeries = family.series.get(key) ?? {
+        labels,
+        counts: new Array<number>(family.buckets.length).fill(0),
+        sum: 0,
+        count: 0,
+      };
+
+      sample.bucketCounts.forEach((observed, index) => {
+        series.counts[index] = (series.counts[index] ?? 0) + observed;
+      });
+      series.sum += sample.sum;
+      series.count += sample.count;
+
+      family.series.set(key, series);
+    }
   }
 
   #register(

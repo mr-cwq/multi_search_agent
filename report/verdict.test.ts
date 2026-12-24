@@ -43,6 +43,8 @@ function statsOf(claims: number, unsupported: readonly UnsupportedClaim[], ratio
   return {
     claimsTotal: claims,
     unsupportedTotal: unsupported.length,
+    citationOffered: claims,
+    citationResolved: Math.round(claims * ratio),
     citationResolveRatio: ratio,
     // The fixture's reason counts come from the list it is describing, so a third
     // fixture cannot quietly disagree with its own refusals.

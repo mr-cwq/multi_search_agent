@@ -223,6 +223,27 @@ describe("the support gate", () => {
     expect(result.stats.unsupportedTotal).toBe(1);
   });
 
+  it("counts offered and resolved citations as whole numbers, not only as a ratio", () => {
+    const resolve = lookupOf([["ev_a", { evidence: A, document: documentOf() }]]);
+
+    const result = judgeSupport(
+      {
+        sections: [
+          // The same evidence named twice is two offers: the ratio is over offers,
+          // so the integers behind it have to be over offers too.
+          { title: "Kept", claims: [claim("Good.", [1, 1])] },
+          { title: "Fallen", claims: [claim("Half good.", [1, 2])] },
+        ],
+        shown: ["ev_a"],
+      },
+      resolve,
+    );
+
+    expect(result.stats.citationOffered).toBe(4);
+    expect(result.stats.citationResolved).toBe(3);
+    expect(result.stats.citationResolveRatio).toBeCloseTo(3 / 4, 10);
+  });
+
   it("calls a report that cited nothing fully resolved, because nothing could fail", () => {
     const result = judgeSupport({ sections: [{ title: "Empty", claims: [claim("Bare.", [])] }], shown: [] }, () => null);
 

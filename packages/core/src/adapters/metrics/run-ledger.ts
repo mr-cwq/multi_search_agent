@@ -1,3 +1,5 @@
+import { appError } from "../../domain/errors.js";
+import { METRIC_FAMILIES, METRIC_NAMES, RUN_DURATION_BUCKETS } from "../../domain/metric-inventory.js";
 import type { MetricsSnapshot } from "../../domain/metrics.js";
 import type { Histogram, MetricsRegistry } from "../../observability/metrics.js";
 import type { RunLedgerPort } from "../../ports/run-ledger.js";
@@ -10,17 +12,15 @@ import type { RunLedgerPort } from "../../ports/run-ledger.js";
  * has this process ever seen", which is not what a `run.metrics` event claims; a
  * Run's ledger has to be the Run's, or a snapshot ids every sample twice.
  *
- * The duration buckets are coarser than the registry's default ladder because a
- * Run is measured in seconds and minutes, not in milliseconds: a bucket at 50 ms
- * would be empty in every honest run, and an always-empty bucket teaches a reader
- * to ignore the histogram.
+ * The duration bounds live in the metric inventory with the family they shape,
+ * not here: the read side has to register the same family with the same bounds,
+ * or a snapshot that arrives from a Run cannot be merged into it.
  */
 
-/** From one second to half an hour: a run that reads the web lives in this range. */
-export const RUN_DURATION_BUCKETS = [1, 5, 15, 30, 60, 120, 300, 600, 1800] as const;
+export { RUN_DURATION_BUCKETS };
 
 export const RUN_METRIC_NAMES = {
-  duration: "msa_run_duration_seconds",
+  duration: METRIC_NAMES.runDuration,
 } as const;
 
 export interface RunLedgerOptions {
@@ -30,11 +30,19 @@ export interface RunLedgerOptions {
 }
 
 export function createRunLedger(options: RunLedgerOptions): RunLedgerPort {
+  // The family's text and bounds come from the inventory, not from a second
+  // literal here: the read side registers the same name, and two descriptions of
+  // one metric drift apart the first time either is edited.
+  const spec = METRIC_FAMILIES.find((family) => family.name === RUN_METRIC_NAMES.duration);
+  if (spec === undefined) {
+    throw appError("E_INTERNAL", `${RUN_METRIC_NAMES.duration} is missing from the metric inventory`);
+  }
+
   const duration: Histogram = options.registry.histogram(
-    RUN_METRIC_NAMES.duration,
-    "How long a run took, from created to terminal",
-    [],
-    options.durationBuckets ?? RUN_DURATION_BUCKETS,
+    spec.name,
+    spec.help,
+    spec.labelNames,
+    options.durationBuckets ?? spec.buckets,
   );
 
   return {

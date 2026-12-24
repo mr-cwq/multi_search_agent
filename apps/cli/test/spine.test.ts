@@ -228,6 +228,8 @@ function appendGateForInspect(runId: string): void {
         stats: {
           claimsTotal: 3,
           unsupportedTotal: 1,
+          citationOffered: 3,
+          citationResolved: 2,
           citationResolveRatio: 2 / 3,
           byReason: { no_citation: 0, missing_evidence: 1, offset_mismatch: 0, source_gone: 0 },
         },

@@ -48,6 +48,15 @@ export const UNSUPPORTED_REASONS = [
 
 export type UnsupportedReason = (typeof UNSUPPORTED_REASONS)[number];
 
+/**
+ * The two things the gate can decide about a claim, as a closed pair rather than
+ * a boolean: a counter with a `decision` label needs values a reader can write a
+ * query against, and "kept" and "refused" are the words the report uses.
+ */
+export const CLAIM_DECISIONS = ["supported", "unsupported"] as const;
+
+export type ClaimDecision = (typeof CLAIM_DECISIONS)[number];
+
 /** A claim as the model wrote it: one sentence, and the block lines it rests on. */
 export interface ClaimDraft {
   readonly text: string;
@@ -101,6 +110,15 @@ export interface ReportStats {
   /** Claims the gate kept: what the report actually asserts. */
   readonly claimsTotal: number;
   readonly unsupportedTotal: number;
+  /**
+   * How many citations were offered, and how many of them resolved. Two integers
+   * rather than only the ratio, because a scrape cannot divide a ratio back into
+   * counts: a counter of offers has to be the number the gate actually counted.
+   * "Offer" is the model naming a line, so naming one piece of evidence twice is
+   * two offers and one number.
+   */
+  readonly citationOffered: number;
+  readonly citationResolved: number;
   /**
    * Offered citations that resolved, over offered citations. `1` when no claim
    * offered one: nothing was asked of the store, so nothing failed it — and a ratio

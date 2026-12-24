@@ -264,6 +264,134 @@ describe("metrics registry", () => {
     // and reporting it as 0 would put a measurement nobody took into the log.
     assert.deepEqual(registry.snapshot(), { counters: [], histograms: [] });
   });
+
+  it("merges a snapshot's counters into the same series, adding rather than replacing", () => {
+    const registry = new MetricsRegistry();
+    const hits = registry.counter("msa_source_hit_total", "Hits.", ["outcome"]);
+    hits.inc({ outcome: "hit" }, 2);
+
+    registry.merge({
+      counters: [
+        { family: "msa_source_hit_total", labels: { outcome: "hit" }, value: 3 },
+        { family: "msa_source_hit_total", labels: { outcome: "empty" }, value: 1 },
+      ],
+      histograms: [],
+    });
+
+    assert.deepEqual(
+      parsePrometheusText(registry.render())[0]?.samples.map((sample) => [sample.labels["outcome"], sample.value]),
+      [
+        ["empty", 1],
+        ["hit", 5],
+      ],
+      "two scrapes' worth of the same series reads as the sum, which is what a counter is",
+    );
+  });
+
+  it("merges a histogram bucket by bucket, keeping the sum, the count and the +Inf bucket in step", () => {
+    const registry = new MetricsRegistry();
+    registry.histogram("msa_run_duration_seconds", "How long.", [], [1, 5, 30]);
+    registry.merge({
+      counters: [],
+      histograms: [
+        // Two observations at or below 1s and one at or below 5s.
+        {
+          family: "msa_run_duration_seconds",
+          labels: {},
+          bounds: [1, 5, 30],
+          bucketCounts: [1, 2, 2],
+          sum: 7,
+          count: 2,
+        },
+      ],
+    });
+    registry.merge({
+      counters: [],
+      histograms: [
+        {
+          family: "msa_run_duration_seconds",
+          labels: {},
+          bounds: [1, 5, 30],
+          bucketCounts: [0, 1, 1],
+          sum: 20,
+          count: 1,
+        },
+      ],
+    });
+
+    const [family] = parsePrometheusText(registry.render());
+    const buckets = (family?.samples ?? []).filter((sample) => sample.name.endsWith("_bucket"));
+    const sum = (family?.samples ?? []).find((sample) => sample.name.endsWith("_sum"));
+    const count = (family?.samples ?? []).find((sample) => sample.name.endsWith("_count"));
+
+    assert.deepEqual(
+      buckets.map((sample) => [sample.labels["le"], sample.value]),
+      [
+        ["1", 1],
+        ["5", 3],
+        ["30", 3],
+        ["+Inf", 3],
+      ],
+    );
+    assert.equal(sum?.value, 27, "the sums add");
+    assert.equal(count?.value, 3, "the counts add, and the +Inf bucket equals it");
+  });
+
+  it("ignores a family a snapshot carries and this build does not register", () => {
+    const registry = new MetricsRegistry();
+    registry.counter("msa_source_hit_total", "Hits.", ["outcome"]);
+
+    // A log is append-only: a scrape in front of an older database may meet a
+    // family a previous build wrote. The scrape reports what this build declares.
+    registry.merge({
+      counters: [{ family: "msa_retired_total", labels: {}, value: 4 }],
+      histograms: [],
+    });
+
+    assert.deepEqual(sampleNames(parsePrometheusText(registry.render())), []);
+  });
+
+  it("refuses to merge a snapshot whose buckets are not the ones it registered", () => {
+    const registry = new MetricsRegistry();
+    registry.histogram("msa_run_duration_seconds", "How long.", [], [1, 5]);
+
+    expect(() =>
+      registry.merge({
+        counters: [],
+        histograms: [
+          {
+            family: "msa_run_duration_seconds",
+            labels: {},
+            bounds: [1, 10],
+            bucketCounts: [1, 1],
+            sum: 6,
+            count: 1,
+          },
+        ],
+      }),
+    ).toThrow(/msa_run_duration_seconds/);
+  });
+
+  it("refuses to merge a histogram into a family registered as a counter", () => {
+    const registry = new MetricsRegistry();
+    registry.counter("msa_source_hit_total", "Hits.", ["outcome"]);
+
+    expect(() =>
+      registry.merge({
+        counters: [],
+        histograms: [
+          {
+            family: "msa_source_hit_total",
+            labels: { outcome: "hit" },
+            bounds: [1],
+            bucketCounts: [1],
+            sum: 1,
+            count: 1,
+          },
+        ],
+      }),
+    ).toThrow(/msa_source_hit_total/);
+  });
 });
 
 function familiesCount(body: string): number {
