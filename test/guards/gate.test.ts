@@ -107,12 +107,21 @@ describe("the stage gates", () => {
     expect(scripts()["gate:s2"]).toBe("node scripts/gate.mjs gate:s2");
     expect(scripts()["gate:s2:live"]).toBe("node scripts/gate.mjs gate:s2:live");
     expect(scripts()["gate:s3"]).toBe("node scripts/gate.mjs gate:s3");
+    expect(scripts()["gate:s4"]).toBe("node scripts/gate.mjs gate:s4");
   });
 
   it("names every gate the runner can be asked for", () => {
     const declared = gates().map((candidate) => candidate.gate);
 
-    expect(declared).toEqual(["gate:s0", "gate:s1", "gate:s1:live", "gate:s2", "gate:s2:live", "gate:s3"]);
+    expect(declared).toEqual([
+      "gate:s0",
+      "gate:s1",
+      "gate:s1:live",
+      "gate:s2",
+      "gate:s2:live",
+      "gate:s3",
+      "gate:s4",
+    ]);
 
     for (const name of declared) {
       expect(scripts()[name], `${name} has no package script`).toBe(`node scripts/gate.mjs ${name}`);
@@ -282,9 +291,77 @@ describe("the stage gates", () => {
     expect(resolve("gate:s3").names).not.toContain("claims:live");
   });
 
+  it("adds S4's six steps between the claims suite and the audit", () => {
+    expect(gate("gate:s4").extends).toBe("gate:s3");
+    expect(resolve("gate:s4").names).toEqual([
+      "lint",
+      "typecheck",
+      "build",
+      "test",
+      "negative",
+      "eval",
+      "run",
+      "report",
+      "claims",
+      "metrics",
+      "inspect",
+      "resilience",
+      "configswap",
+      "load",
+      "secrets",
+      "audit",
+    ]);
+    expect(resolve("gate:s4").requires).toEqual([]);
+
+    // Each of the six sits after the step it reads from and before the audit, for
+    // the same reason claims does: an advisory about the dependency tree must not
+    // be reported as a suite failure.
+    const names = resolve("gate:s4").names;
+    for (const step of ["metrics", "inspect", "resilience", "configswap", "load", "secrets"]) {
+      expect(names.indexOf(step), `${step} runs after claims`).toBeGreaterThan(names.indexOf("claims"));
+      expect(names.indexOf(step), `${step} runs before audit`).toBeLessThan(names.indexOf("audit"));
+    }
+
+    // The six are declared in the order they run: `insertBefore` puts each one at the
+    // audit's index, so declaration order is execution order and a reordering of the
+    // JSON shows up here.
+    expect(names.slice(names.indexOf("metrics"), names.indexOf("audit"))).toEqual([
+      "metrics",
+      "inspect",
+      "resilience",
+      "configswap",
+      "load",
+      "secrets",
+    ]);
+  });
+
+  it("puts one true assertion under every S4 step on the day it lands", () => {
+    // The first S4 ticket owes a gate whose steps can pass; a step that is skipped
+    // until its ticket lands reports nothing about the tickets after it.
+    for (const [directory, file] of [
+      ["metrics", "metrics/parse.test.ts"],
+      ["inspect", "inspect/read.test.ts"],
+      ["resilience", "resilience/policy.test.ts"],
+      ["configswap", "configswap/model.test.ts"],
+      ["load", "load/concurrency.test.ts"],
+      ["secrets", "test/guards/secrets.test.ts"],
+    ] as const) {
+      const source = readText(file);
+      const config = directory === "secrets" ? null : readText(`vitest.${directory}.config.ts`);
+
+      expect(source, `${file} must hold at least one case`).toMatch(/\bit\("/);
+      expect(source, `${file} must not be skipped`).not.toMatch(/\b(?:it|describe)\.skip\(/);
+      if (config !== null) {
+        expect(config, `${directory} has its own include`).toContain(`include: ["${directory}/*.test.ts"]`);
+      }
+    }
+
+    expect(scripts()["test:secrets"]).toContain("test/guards/secrets.test.ts");
+  });
+
   it("is what CI runs, on both operating systems", () => {
-    expect(CI).toMatch(/run: pnpm gate:s3\b/);
-    expect(CI).not.toMatch(/run: pnpm gate:s3:live/);
+    expect(CI).toMatch(/run: pnpm gate:s4\b/);
+    expect(CI).not.toMatch(/run: pnpm gate:s4:live/);
     expect(CI).toContain("ubuntu-latest");
     expect(CI).toContain("windows-latest");
   });
@@ -301,6 +378,12 @@ describe("the stage gates", () => {
       "test:report",
       "test:report:live",
       "test:claims",
+      "test:metrics",
+      "test:inspect",
+      "test:resilience",
+      "test:configswap",
+      "test:load",
+      "test:secrets",
       "test:live",
       "negative",
       "audit",
@@ -309,6 +392,12 @@ describe("the stage gates", () => {
       "run",
       "report",
       "claims",
+      "metrics",
+      "inspect",
+      "resilience",
+      "configswap",
+      "load",
+      "secrets",
     ].filter((script) => new RegExp(`run: pnpm ${script}\\s*$`, "m").test(`${CI}\n${NIGHTLY}`));
 
     expect(bypassed, "the workflows must call the gate, not repeat its steps").toEqual([]);

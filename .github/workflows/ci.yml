@@ -18,16 +18,17 @@ env:
 # scripts/gate-steps.json, and test/guards/gate.test.ts holds these two files to
 # each other.
 #
-# `gate:s3` is S0 through S3 in one command: it extends `gate:s2`, so running it
-# is running S2 and then the suite S3 added — the four refusal reasons staged on
-# damaged data. There is no `gate:s3:live`: the claims suite has nothing live to
-# assert, and the two live gates stay in nightly.yml where a secret exists.
+# `gate:s4` is S0 through S4 in one command: it extends `gate:s3`, so running it
+# is running S3 and then the six steps S4 added — the Prometheus grammar against
+# `/metrics`, a run read back, the resilience trio, the two config swaps, ten
+# concurrent runs, and the secret scan. There is no `gate:s4:live`: nothing S4
+# added needs a key.
 #
 # Not a live gate: those need a provider key and the open web, so they belong in
 # nightly.yml where a red run is a signal rather than a blocked pull request.
 jobs:
   gate:
-    name: gate:s3 (${{ matrix.os }})
+    name: gate:s4 (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -42,4 +43,4 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm gate:s3
+      - run: pnpm gate:s4

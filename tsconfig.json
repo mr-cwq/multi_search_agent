@@ -10,13 +10,19 @@
     }
   },
   "include": [
+    "*.config.ts",
     "apps/*/src/**/*.ts",
     "apps/*/test/**/*.ts",
     "claims/**/*.ts",
+    "configswap/**/*.ts",
     "eval/**/*.ts",
+    "inspect/**/*.ts",
+    "load/**/*.ts",
+    "metrics/**/*.ts",
     "packages/*/src/**/*.ts",
     "packages/*/test/**/*.ts",
     "report/**/*.ts",
+    "resilience/**/*.ts",
     "run/**/*.ts",
     "test/**/*.ts"
   ]

@@ -17,6 +17,12 @@
     "test:run": "vitest run --config vitest.run.config.ts",
     "test:report": "vitest run --config vitest.report.config.ts",
     "test:claims": "vitest run --config vitest.claims.config.ts",
+    "test:metrics": "vitest run --config vitest.metrics.config.ts",
+    "test:inspect": "vitest run --config vitest.inspect.config.ts",
+    "test:resilience": "vitest run --config vitest.resilience.config.ts",
+    "test:configswap": "vitest run --config vitest.configswap.config.ts",
+    "test:load": "vitest run --config vitest.load.config.ts",
+    "test:secrets": "vitest run test/guards/secrets.test.ts",
     "test:report:live": "vitest run --config vitest.report-live.config.ts",
     "test:live": "vitest run --config vitest.live.config.ts",
     "eval:seed": "vitest run --config vitest.seed.config.ts",
@@ -28,6 +34,7 @@
     "gate:s2": "node scripts/gate.mjs gate:s2",
     "gate:s2:live": "node scripts/gate.mjs gate:s2:live",
     "gate:s3": "node scripts/gate.mjs gate:s3",
+    "gate:s4": "node scripts/gate.mjs gate:s4",
     "msa": "node apps/cli/dist/index.js"
   },
   "devDependencies": {

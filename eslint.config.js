@@ -92,9 +92,11 @@ export default tseslint.config(
   {
     languageOptions: {
       parserOptions: {
-        projectService: {
-          allowDefaultProject: ["*.config.ts", "*.config.js"],
-        },
+        // No `allowDefaultProject`: the root `tsconfig.json` includes `*.config.ts`,
+        // so every vitest config is a real project member. A default project is a
+        // file that belongs to no tsconfig, and a file lint could only read half of
+        // is exactly what this repository tries not to keep.
+        projectService: {},
         tsconfigRootDir: import.meta.dirname,
       },
     },

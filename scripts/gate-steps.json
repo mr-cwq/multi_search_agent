@@ -102,6 +102,48 @@
           "why": "the gate's own four reason codes, staged one at a time on damaged data, plus a real SQLite file someone edited"
         }
       ]
+    },
+    {
+      "gate": "gate:s4",
+      "extends": "gate:s3",
+      "steps": [
+        {
+          "name": "metrics",
+          "run": "pnpm test:metrics",
+          "insertBefore": "audit",
+          "why": "/metrics read by the Prometheus grammar itself, and every family the inventory promises"
+        },
+        {
+          "name": "inspect",
+          "run": "pnpm test:inspect",
+          "insertBefore": "audit",
+          "why": "a finished run read back the way the CLI reads it, so a failure is locatable by what is known"
+        },
+        {
+          "name": "resilience",
+          "run": "pnpm test:resilience",
+          "insertBefore": "audit",
+          "why": "the retry ladder, the circuit, the server's Retry-After and one round's fetch budget"
+        },
+        {
+          "name": "configswap",
+          "run": "pnpm test:configswap",
+          "insertBefore": "audit",
+          "why": "changing the model and the search source is a config edit, proven without a socket"
+        },
+        {
+          "name": "load",
+          "run": "pnpm test:load",
+          "insertBefore": "audit",
+          "why": "ten runs at once stay inside the memory ceiling and leave no handle behind"
+        },
+        {
+          "name": "secrets",
+          "run": "pnpm test:secrets",
+          "insertBefore": "audit",
+          "why": "no key-shaped string in the tree or the build output, and no .env in the index"
+        }
+      ]
     }
   ]
 }

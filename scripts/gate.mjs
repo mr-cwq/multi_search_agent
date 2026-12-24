@@ -1,13 +1,20 @@
 #!/usr/bin/env node
 /**
  * `pnpm gate:s0` / `gate:s1` / `gate:s1:live` / `gate:s2` / `gate:s2:live` /
- * `gate:s3` — the stage exit gates, and the only definition of them.
+ * `gate:s3` / `gate:s4` — the stage exit gates, and the only definition of them.
  *
  * The steps live in `gate-steps.json`, one named gate per stage boundary, so a
  * guard test can hold this script, the package scripts it calls and the CI
  * workflows to the same list. Running a gate locally and running it in CI is the
  * same code path on purpose: a check that only exists in one of the two places
  * drifts silently.
+ *
+ * "The gate exists before the work does" is sometimes read as "land the gate red
+ * and leave it red for five tickets". That reading costs the gate its meaning: a
+ * step that has been failing since it was written reports nothing about the work
+ * that followed. What a stage's first ticket actually owes is a gate whose every
+ * step carries one assertion that is true on the day it lands; each later ticket
+ * tightens its step, and none of them adds a step. The gate is fed, not opened.
  *
  * A later gate extends the one before it instead of restating it: `gate:s1` is
  * `gate:s0` plus the eval step, and `gate:s1:live` is `gate:s1` plus a step that
