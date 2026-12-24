@@ -76,7 +76,17 @@ const layerRules = LAYERS.map((layer) => ({
 
 export default tseslint.config(
   {
-    ignores: ["**/dist/**", "**/node_modules/**", "coverage/**", "eslint.config.js", "scripts/**"],
+    // `run-child.mjs` is JavaScript because nothing transpiles a child process
+    // between `spawn` and `SIGKILL`; the run suite exercises it end to end, and a
+    // type-aware config cannot parse a file that belongs to no tsconfig project.
+    ignores: [
+      "**/dist/**",
+      "**/node_modules/**",
+      "coverage/**",
+      "eslint.config.js",
+      "run/support/run-child.mjs",
+      "scripts/**",
+    ],
   },
   ...tseslint.configs.recommendedTypeChecked,
   {

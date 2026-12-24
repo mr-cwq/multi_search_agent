@@ -45,6 +45,13 @@ export interface Config {
   readonly llmApiKey: string | null;
   /** The scripted model's file. Environment only: a path is a harness detail. */
   readonly llmScript: string | null;
+  /**
+   * The search endpoint to dial, when it is not the provider's own. Environment
+   * only: which URL a process talks to is where it is deployed, and a proxy in
+   * front of the provider is a deployment rather than a config the repository
+   * should carry.
+   */
+  readonly searchEndpoint: string | null;
 }
 
 export const CONFIG_DEFAULTS = {
@@ -59,6 +66,7 @@ export const CONFIG_DEFAULTS = {
   apiKey: null,
   llmApiKey: null,
   llmScript: null,
+  searchEndpoint: null,
 } as const satisfies Config;
 
 /** Fields a flag, an environment variable or the config file may supply. */
@@ -113,6 +121,7 @@ export const ConfigSchema = z
     apiKey: z.string().min(1).nullable(),
     llmApiKey: z.string().min(1).nullable(),
     llmScript: z.string().min(1).nullable(),
+    searchEndpoint: z.url().nullable(),
   })
   .strict() satisfies z.ZodType<Config>;
 
@@ -124,6 +133,16 @@ export const LLM_API_KEY_ENV = "MSA_LLM_API_KEY";
 
 /** The environment variable that names the scripted model's file. */
 export const LLM_SCRIPT_ENV = "MSA_LLM_SCRIPT";
+
+/**
+ * The environment variable that points the search at somewhere other than the
+ * provider: a proxy, a gateway, or a fixture site on loopback.
+ *
+ * It exists because the port already allowed it (`endpoint` on the Brave adapter)
+ * and nothing could reach it: a run could be pointed at a stand-in model but not
+ * a stand-in search, so "one run, offline, end to end" was not expressible.
+ */
+export const SEARCH_ENDPOINT_ENV = "MSA_SEARCH_ENDPOINT";
 
 /**
  * The key a search cannot run without, or the input error that says so.

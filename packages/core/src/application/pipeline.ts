@@ -354,6 +354,12 @@ export async function runPipeline(
   const read: DocumentedItem[] = [];
 
   for (let round = 1; round <= run.constraints.maxRounds; round += 1) {
+    // A cancel that landed during the step before this one ends the run here,
+    // before a round is opened: a cancelled run does not start new work.
+    if (aborted(signal)) {
+      return finish("cancelled", null);
+    }
+
     const mayOpen = decideBudget(ledger, { kind: "open_round", costMicroUsd: estimates.round });
     if (!mayOpen.ok) {
       return fail(mayOpen);
@@ -409,6 +415,13 @@ export async function runPipeline(
     );
     if (!retrieved.ok) {
       return fail(retrieved);
+    }
+
+    // A round that ended because the run was cancelled did not fail: recording it
+    // as `round_failed` would let a cancelled run keep opening rounds and claim
+    // three failures nobody could have fixed.
+    if (aborted(signal) || retrieved.value.code === "E_CANCELLED") {
+      return finish("cancelled", null);
     }
 
     state.rounds = round;
@@ -512,8 +525,11 @@ export async function runPipeline(
   }
 
   // The status is not read off the step here: `outcomeOf` is the one judge, and it
-  // reads the log the steps just wrote.
-  return finish(null, null);
+  // reads the log the steps just wrote — except for a cancel that landed while the
+  // report was being written. The step cannot see it (its call already returned),
+  // and the operator asked for the run to stop, which outranks the report it
+  // finished a moment later (ADR-0016).
+  return aborted(signal) ? finish("cancelled", null) : finish(null, null);
 }
 
 /**

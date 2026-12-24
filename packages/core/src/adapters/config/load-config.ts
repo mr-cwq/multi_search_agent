@@ -6,7 +6,7 @@ import type { AppError } from "../../domain/errors.js";
 import { pricingOf } from "../../domain/pricing.js";
 import { err, ok } from "../../domain/result.js";
 import type { Result } from "../../domain/result.js";
-import { CONFIG_DEFAULTS, CONFIG_FIELDS, ConfigFileSchema, ConfigSchema, LLM_API_KEY_ENV, LLM_SCRIPT_ENV } from "../../contracts/config.js";
+import { CONFIG_DEFAULTS, CONFIG_FIELDS, ConfigFileSchema, ConfigSchema, LLM_API_KEY_ENV, LLM_SCRIPT_ENV, SEARCH_ENDPOINT_ENV } from "../../contracts/config.js";
 import type { Config, ConfigField, ConfigFile } from "../../contracts/config.js";
 import { issuePath } from "../../contracts/parse.js";
 
@@ -167,6 +167,7 @@ export function loadConfig(sources: ConfigSources): Result<Config, AppError> {
     apiKey: fromEnv(sources.env, "apiKey") ?? null,
     llmApiKey: nonEmpty(sources.env[LLM_API_KEY_ENV]) ?? null,
     llmScript: nonEmpty(sources.env[LLM_SCRIPT_ENV]) ?? null,
+    searchEndpoint: nonEmpty(sources.env[SEARCH_ENDPOINT_ENV]) ?? null,
   };
 
   const validated = ConfigSchema.safeParse(candidate);

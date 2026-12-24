@@ -18,6 +18,7 @@ import {
   createSemaphore,
   createSystemClock,
   describeEvent,
+  err,
   exitCodeFor,
   exitCodeOfStatus,
   expectedRunOf,
@@ -35,6 +36,7 @@ import {
   recordRetrieval,
   resumeRun,
   runPipeline,
+  searchEndpointOf,
   searchKeyOf,
   sha256Hex,
 } from "@msa/core";
@@ -101,6 +103,7 @@ const USAGE = [
   "  --log-level <level>    debug | info | warn | error",
   "  --data-dir <path>      where runs are stored",
   "  --budget-usd <amount>  per-run cost ceiling",
+  "  --stale-after <ms>     how silent a log must be before `run resume` takes it (default: 30000)",
   "",
   "Secrets are read from the environment only (MSA_API_KEY).",
 ].join("\n");
@@ -132,6 +135,7 @@ function parseCli(argv: readonly string[]) {
       "log-level": { type: "string" },
       "data-dir": { type: "string" },
       "budget-usd": { type: "string" },
+      "stale-after": { type: "string" },
     },
     allowPositionals: true,
     strict: true,
@@ -391,7 +395,14 @@ function spendOf(config: Config): Result<{ apiKey: string; llm: LlmPort }, AppEr
 async function driveRun(params: DriveParams): Promise<number> {
   const { store, config, stores, apiKey, llm, runId } = params;
   const clock = createSystemClock();
-  const retrieval = createLiveRetrieval({ apiKey, store: stores.evidence, clock });
+  const retrieval = createLiveRetrieval({
+    apiKey,
+    store: stores.evidence,
+    clock,
+    // Where the search dials is deployment shape, not a flag: an operator behind a
+    // proxy sets one variable and the run uses it.
+    endpoint: searchEndpointOf(config),
+  });
   const steps = createPipelineSteps({
     runs: store,
     outputs: stores.outputs,
@@ -537,6 +548,31 @@ async function runStartCommand(values: Values): Promise<number> {
 }
 
 /**
+ * How long a log must have been silent before `run resume` may take it.
+ *
+ * The default (thirty seconds) is a guess about a process nobody can see. An
+ * operator who watched the process die has a fact instead of a guess, and
+ * `--stale-after 0` is how they say so; the flag only shortens the wait, it does
+ * not let a resume ignore a log that is genuinely moving a second later.
+ */
+function staleAfterOf(values: Values): Result<number | undefined, AppError> {
+  const raw = values["stale-after"];
+  if (raw === undefined) {
+    return ok(undefined);
+  }
+
+  if (typeof raw !== "string" || !/^\d+$/u.test(raw)) {
+    return err(
+      appError("E_INPUT_INVALID_VALUE", `--stale-after must be a whole number of milliseconds, got "${String(raw)}"`, {
+        field: "stale-after",
+      }),
+    );
+  }
+
+  return ok(Number(raw));
+}
+
+/**
  * Continue a run from its log.
  *
  * The repair happens before the drive: `resumeRun` decides whether the log may be
@@ -551,12 +587,25 @@ async function runResumeCommand(values: Values, runId: string | undefined): Prom
     return report(appError("E_INPUT_INVALID_VALUE", "run resume needs a run id", { field: "runId" }));
   }
 
+  const staleAfter = staleAfterOf(values);
+  if (!staleAfter.ok) {
+    return report(staleAfter.error);
+  }
+
   return withStore(values, (store, config) =>
     withRunStores(values, config, async (stores) => {
       // The repair is store-only, so it comes before the key and the model: asking
       // a finished run for its status must not require a machine able to spend.
       const clock = createSystemClock();
-      const resumed = resumeRun({ runs: store, outputs: stores.outputs, clock }, { runId });
+      const resumed = resumeRun(
+        {
+          runs: store,
+          outputs: stores.outputs,
+          clock,
+          ...(staleAfter.value === undefined ? {} : { staleAfterMs: staleAfter.value }),
+        },
+        { runId },
+      );
       if (!resumed.ok) {
         return report(resumed.error);
       }

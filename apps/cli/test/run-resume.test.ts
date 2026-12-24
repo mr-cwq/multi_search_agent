@@ -153,6 +153,30 @@ describe("run resume on a run that may still be alive", () => {
     expect(outcome.code).toBe(2);
     expect(outcome.stderr).toContain("MSA_API_KEY");
   });
+
+  it("lets an operator who knows the process is dead say so, instead of waiting", async () => {
+    // Thirty seconds of silence is the default guess about a process nobody can
+    // see. An operator watching `taskkill` land does not have to guess: `--stale-after
+    // 0` says the log's age is settled, and the resume proceeds past the owner
+    // check to the door it shares with every paid command.
+    const runId = seed("running");
+
+    const outcome = await resume([runId, "--stale-after", "0"]);
+
+    expect(outcome.code).toBe(2);
+    expect(outcome.stderr).toContain("MSA_API_KEY");
+    expect(outcome.stderr).not.toContain("E_STORE_BUSY");
+  });
+
+  it("refuses a threshold that is not a whole number of milliseconds", async () => {
+    const runId = seed("running");
+
+    const outcome = await resume([runId, "--stale-after", "soon"]);
+
+    expect(outcome.code).toBe(2);
+    expect(outcome.stderr).toContain("E_INPUT_INVALID_VALUE");
+    expect(outcome.stderr).toContain("stale-after");
+  });
 });
 
 async function inspectEvents(runId: string): Promise<readonly string[]> {

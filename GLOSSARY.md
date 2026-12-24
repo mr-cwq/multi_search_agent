@@ -216,3 +216,11 @@ _Avoid_: Mock, Fake, Stub, Dummy
 **Regression Set**:
 一组固定的研究问题及其验收断言，用于每次改动后判断 Run 成功率是否回退。每题带 `minEvidence`、`minFetchSuccessRate`、`maxAvgPageBytes`，并额外比对「回放产出的 Evidence 集合是否等于录制时的那一份」；降低下限必须写明 `why`。
 _Avoid_: Test suite, Benchmark, Eval set
+
+**Run Suite**:
+第三套测试（`run/`，`pnpm test:run`）：只问「一条 Run 是否还闭环」，用假时钟、Scripted LLM 与零 socket 的本地世界，把调度、重试、预算、取消、终态判定逐个钉住，整轮秒级。它与 `pnpm test`（每个单元是否还成立）、Regression Set（是否还读到同样的段落）分工互不替代：前者的失败说明代码错了，后者的失败说明世界变了，它的失败说明编排坏了。
+_Avoid_: Integration test, E2E, Smoke test
+
+**Search Endpoint**:
+搜索适配器实际拨的 URL，来自 `MSA_SEARCH_ENDPOINT`，缺省是 provider 自己的地址。它是**部署形态**而不是开关：代理、内网镜像、夹具站点都只改这一个变量，代码里没有分支。页面地址不在此列——那是搜索结果给的，仍然要过 SSRF 与 robots。
+_Avoid_: Base URL, Proxy flag, API host

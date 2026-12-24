@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CONFIG_DEFAULTS, loadConfig, maskSecrets } from "../src/index.js";
+import { CONFIG_DEFAULTS, DEFAULT_BRAVE_ENDPOINT, loadConfig, maskSecrets, searchEndpointOf } from "../src/index.js";
 
 type Sources = {
   readonly flags?: Record<string, string>;
@@ -129,6 +129,24 @@ describe("choosing the model port", () => {
     if (loaded.ok) {
       expect(loaded.value.llmScript).toBe("/tmp/script.json");
       expect(loaded.value.llmApiKey).toBe("sk-model-1234");
+    }
+  });
+
+  it("takes the search endpoint from the environment, and defaults to the provider's own", () => {
+    // A proxy in front of the provider is a deployment shape the port already
+    // allows; which one a process dials is a per-process decision, like the script.
+    const pointed = load({ env: { MSA_SEARCH_ENDPOINT: "http://127.0.0.1:9/res/v1/web/search" } });
+    expect(pointed.ok).toBe(true);
+    if (pointed.ok) {
+      expect(pointed.value.searchEndpoint).toBe("http://127.0.0.1:9/res/v1/web/search");
+      expect(searchEndpointOf(pointed.value)).toBe("http://127.0.0.1:9/res/v1/web/search");
+    }
+
+    const plain = load({ env: {} });
+    expect(plain.ok).toBe(true);
+    if (plain.ok) {
+      expect(plain.value.searchEndpoint).toBeNull();
+      expect(searchEndpointOf(plain.value)).toBe(DEFAULT_BRAVE_ENDPOINT);
     }
   });
 });

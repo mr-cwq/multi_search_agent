@@ -1,4 +1,4 @@
-import { createBraveSearchPort, braveJsonFetch } from "../search/brave-search.js";
+import { createBraveSearchPort, braveJsonFetch, DEFAULT_BRAVE_ENDPOINT } from "../search/brave-search.js";
 import { createReadabilityExtractor } from "../extract/readability-extractor.js";
 import { createUndiciFetchPort, DEFAULT_USER_AGENT } from "../http/undici-fetch-port.js";
 import { createRobotsParser } from "../http/robots-parser.js";
@@ -38,12 +38,24 @@ import type { EvidenceStore } from "../../ports/evidence-store.js";
 export interface LiveRetrievalOptions {
   /** The provider key. Live retrieval does not run without one. */
   readonly apiKey: string;
+  /** The search endpoint. Defaults to the provider's own; a proxy or a fixture site says another. */
+  readonly endpoint?: string;
   readonly userAgent?: string;
   /** When given, every provider exchange is also written into this collector. */
   readonly collector?: CassetteCollector;
   readonly clock?: Clock;
   readonly store?: EvidenceStore;
   readonly metrics?: RetrievalMetrics;
+}
+
+/**
+ * Which URL the search dials: the environment's, or the provider's own.
+ *
+ * A function rather than a `??` at each call site, so "what happens when nobody
+ * says" has one answer and a test can ask for it without reading the wiring.
+ */
+export function searchEndpointOf(config: { readonly searchEndpoint: string | null }): string {
+  return config.searchEndpoint ?? DEFAULT_BRAVE_ENDPOINT;
 }
 
 export function createLiveRetrieval(options: LiveRetrievalOptions): RetrieveDeps {
@@ -62,6 +74,7 @@ export function createLiveRetrieval(options: LiveRetrievalOptions): RetrieveDeps
   const transport = braveJsonFetch;
   const search = createBraveSearchPort({
     apiKey: options.apiKey,
+    endpoint: options.endpoint ?? DEFAULT_BRAVE_ENDPOINT,
     json:
       options.collector === undefined
         ? transport
