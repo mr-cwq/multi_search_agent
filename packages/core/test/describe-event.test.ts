@@ -153,6 +153,32 @@ describe("how one event reads on a line", () => {
     );
   });
 
+  it("shows the run reporting its own ledger, and how much of it there is", () => {
+    // The three numbers an operator wants from a ledger line: how many families,
+    // and how they split. The values themselves are in the payload, which
+    // `msa export` prints; a line per sample would bury the log.
+    assert.equal(
+      line(8, {
+        type: "run.metrics",
+        counters: [
+          { family: "msa_source_hit_total", labels: { outcome: "hit" }, value: 3 },
+          { family: "msa_fetch_bytes_total", labels: { kind: "page" }, value: 4096 },
+        ],
+        histograms: [
+          {
+            family: "msa_run_duration_seconds",
+            labels: {},
+            bounds: [1, 5, 30],
+            bucketCounts: [0, 1, 2],
+            sum: 12.5,
+            count: 2,
+          },
+        ],
+      }),
+      "8  run.metrics  2026-01-22T09:30:00.000Z  families=3 counters=2 histograms=1",
+    );
+  });
+
   it("prints a payload it has never seen instead of crashing on it", () => {
     // A row written by a newer build: the union is closed in this build, so the
     // only honest thing to do is show it verbatim.

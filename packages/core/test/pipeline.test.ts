@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, expect, it } from "vitest";
 
 import { createMemoryRunStore } from "../src/adapters/memory/run-store.js";
+import { createRunLedger } from "../src/adapters/metrics/run-ledger.js";
 import { cancelRun } from "../src/application/cancel-run.js";
 import { runPipeline } from "../src/application/pipeline.js";
 import type { PipelineDeps, PipelineEstimates } from "../src/application/pipeline.js";
@@ -25,6 +26,7 @@ import type { Result } from "../src/domain/result.js";
 import type { Run } from "../src/domain/run.js";
 import type { RunConstraints, StepKind } from "../src/domain/run.js";
 import type { DegradeReason, RunDegradedPayload, StepOutcome } from "../src/domain/run-event.js";
+import { MetricsRegistry } from "../src/observability/metrics.js";
 import type { RunStore } from "../src/ports/run-store.js";
 import { createFakeClock } from "./support/fake-clock.js";
 import type { FakeClock } from "./support/fake-clock.js";
@@ -1042,5 +1044,121 @@ describe("the pipeline", () => {
     expect(outcome.error.code).toBe("E_STORE_BUSY");
     // The run never started: nothing was planned.
     expect(wired.calls).toEqual([]);
+  });
+});
+
+/**
+ * The ledger: the run's own numbers, written by the process that produced them,
+ * before the run says how it ended. A reader that finds `run.metrics` after the
+ * terminal status would be reading a snapshot of a run that had already stopped.
+ */
+describe("the run's own ledger", () => {
+  it("writes the ledger once, ahead of the terminal status, and says how long it took", async () => {
+    const registry = new MetricsRegistry();
+    const hits = registry.counter("msa_source_hit_total", "Hits per outcome.", ["outcome"]);
+    hits.inc({ outcome: "hit" }, 2);
+
+    const wired = harness({}, CONSTRAINT, { ...ONE_ROUND, ledger: createRunLedger({ registry }) });
+    wired.clock.advance(3_000);
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+    assert.ok(outcome.ok);
+
+    const events = wired.runs.listEvents(RUN_ID);
+    assert.ok(events.ok);
+    const types = events.value.map((one) => one.payload.type);
+    const ledgerAt = types.indexOf("run.metrics");
+    const terminalAt = types.lastIndexOf("run.status");
+
+    assert.ok(ledgerAt > 0, "the ledger is a fact in the log");
+    assert.equal(ledgerAt, terminalAt - 1, "it is written immediately before the terminal status");
+    assert.equal(types.filter((type) => type === "run.metrics").length, 1, "exactly one ledger");
+
+    const ledger = events.value[ledgerAt]?.payload;
+    assert.ok(ledger?.type === "run.metrics");
+    assert.deepEqual(ledger.counters, [
+      { family: "msa_source_hit_total", labels: { outcome: "hit" }, value: 2 },
+    ]);
+    const duration = ledger.histograms.find((one) => one.family === "msa_run_duration_seconds");
+    assert.ok(duration !== undefined, "the run reports how long it took");
+    assert.equal(duration.count, 1);
+    assert.equal(duration.sum, 3, "three seconds of fake clock is three seconds of run");
+
+    const snapshot = wired.runs.getRun(RUN_ID);
+    assert.ok(snapshot.ok);
+    assert.equal(snapshot.value.metricsReported, true, "the projection remembers the ledger exists");
+  });
+
+  it("reports no ledger for a run that was already over", async () => {
+    const registry = new MetricsRegistry();
+    const wired = harness({}, CONSTRAINT, { ...ONE_ROUND, ledger: createRunLedger({ registry }) });
+    assert.ok((await runPipeline(RUN_ID, wired.deps)).ok);
+
+    // A second start is refused by the terminal status, not by the ledger: the
+    // point here is that it does not append a second `run.metrics` either.
+    assert.ok((await runPipeline(RUN_ID, wired.deps)).ok);
+
+    const events = wired.runs.listEvents(RUN_ID);
+    assert.ok(events.ok);
+    expect(events.value.filter((one) => one.payload.type === "run.metrics")).toHaveLength(1);
+  });
+
+  it("finds the ledger a previous process left, instead of claiming none was reported", async () => {
+    const registry = new MetricsRegistry();
+    const wired = harness({}, CONSTRAINT, { ...ONE_ROUND, ledger: createRunLedger({ registry }) });
+    wired.clock.advance(3_000);
+
+    // A process that wrote its ledger and died before the terminal status: the log
+    // already holds numbers, read a moment before this one reads its own.
+    assert.ok(
+      wired.runs.appendEvent(RUN_ID, {
+        eventId: "ev_running",
+        at: wired.clock.now(),
+        payload: { type: "run.status", status: "running" },
+      }).ok,
+    );
+    assert.ok(
+      wired.runs.appendEvent(RUN_ID, {
+        eventId: `${RUN_ID}:metrics`,
+        at: wired.clock.now(),
+        payload: {
+          type: "run.metrics",
+          counters: [],
+          histograms: [
+            {
+              family: "msa_run_duration_seconds",
+              labels: {},
+              bounds: [1, 5],
+              bucketCounts: [0, 1],
+              sum: 0.5,
+              count: 1,
+            },
+          ],
+        },
+      }).ok,
+    );
+
+    // This process's numbers differ (a different clock reading), so the fixed
+    // event id is a conflicting replay — and the answer must come from the log,
+    // which does hold a ledger, rather than from the refusal.
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    assert.equal(outcome.value.metricsReported, true, "the log's ledger is the answer, not this process's silence");
+
+    const events = wired.runs.listEvents(RUN_ID);
+    assert.ok(events.ok);
+    expect(events.value.filter((one) => one.payload.type === "run.metrics")).toHaveLength(1);
+  });
+
+  it("finishes without a ledger when nobody keeps one", async () => {
+    const wired = harness({});
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    const events = wired.runs.listEvents(RUN_ID);
+    assert.ok(events.ok);
+    expect(events.value.some((one) => one.payload.type === "run.metrics")).toBe(false);
   });
 });

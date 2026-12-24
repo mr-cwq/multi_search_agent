@@ -563,6 +563,49 @@ export const RUN_STORE_CONTRACT_CASES: readonly RunStoreContractCase[] = [
     },
   },
   {
+    name: "records one ledger per run, and folds the marker that says it exists",
+    run(store) {
+      expectOk(store.createRun(RUN), "createRun");
+      expectOk(store.appendEvent(RUN.id, statusDraft("ev_2", "running")), "running");
+
+      const ledger = {
+        type: "run.metrics",
+        counters: [{ family: "msa_source_hit_total", labels: { outcome: "hit" }, value: 2 }],
+        histograms: [
+          {
+            family: "msa_run_duration_seconds",
+            labels: {},
+            bounds: [1, 5],
+            bucketCounts: [1, 1],
+            sum: 3,
+            count: 1,
+          },
+        ],
+      } as const;
+
+      expectOk(store.appendEvent(RUN.id, { eventId: "ev_3", at: AT + 3, payload: ledger }), "run.metrics");
+
+      const snapshot = expectOk(store.getRun(RUN.id), "getRun");
+      assert.equal(snapshot.metricsReported, true, "the projection knows the ledger exists");
+      assert.equal(snapshot.run.status, "running", "a ledger is not the end of the run");
+      assert.equal(snapshot.lastSeq, 3, "it is in the log");
+
+      // A second ledger is refused by the fold the readers share, and the fixed
+      // event id means a replay is the same fact rather than a second one.
+      expectErr(
+        store.appendEvent(RUN.id, { eventId: "ev_4", at: AT + 4, payload: ledger }),
+        "E_STORE_CONFLICT",
+        "two ledgers",
+      );
+      const replayed = expectOk(
+        store.appendEvent(RUN.id, { eventId: "ev_3", at: AT + 3, payload: ledger }),
+        "replay",
+      );
+      assert.equal(replayed.seq, 3, "the replay is the event already stored");
+      assert.equal(expectOk(store.listEvents(RUN.id), "listEvents").length, 3, "no second ledger was appended");
+    },
+  },
+  {
     name: "commits every write of a successful transaction",
     run(store) {
       expectOk(store.createRun(RUN), "createRun");

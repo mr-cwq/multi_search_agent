@@ -25,6 +25,7 @@ interface RunRow {
   readonly created_at: number;
   readonly max_rounds: number;
   readonly budget_usd: number;
+  readonly metrics_reported: number;
   readonly last_seq: number;
 }
 
@@ -81,7 +82,7 @@ function snapshotOf(row: RunRow, steps: readonly Step[]): RunSnapshot {
     constraints: { maxRounds: row.max_rounds, budgetUsd: row.budget_usd },
   };
 
-  return { run, steps, lastSeq: row.last_seq };
+  return { run, steps, metricsReported: row.metrics_reported === 1, lastSeq: row.last_seq };
 }
 
 /**
@@ -139,6 +140,9 @@ function createStore(db: Sqlite.Database): SqliteRunStore {
   );
   const updateRunStatus = db.prepare("UPDATE runs SET status = ?, last_seq = ? WHERE id = ?");
   const updateRunSeq = db.prepare("UPDATE runs SET last_seq = ? WHERE id = ?");
+  const updateRunLedger = db.prepare(
+    "UPDATE runs SET metrics_reported = 1, last_seq = ? WHERE id = ?",
+  );
   const updateStepStatus = db.prepare(
     "UPDATE steps SET status = ?, attempts = ? WHERE run_id = ? AND id = ?",
   );
@@ -305,6 +309,18 @@ function createStore(db: Sqlite.Database): SqliteRunStore {
       case "run.heartbeat": {
         // Facts about the run that move nothing but the log's own cursor.
         requireOneRow(updateRunSeq.run(event.seq, event.runId), "run", event.runId);
+
+        return;
+      }
+
+      case "run.metrics": {
+        // The numbers stay in the event — a total is a fold over the log — and the
+        // row keeps only the marker the fold needs to refuse a second ledger.
+        requireOneRow(
+          updateRunLedger.run(event.seq, event.runId),
+          "run",
+          event.runId,
+        );
 
         return;
       }

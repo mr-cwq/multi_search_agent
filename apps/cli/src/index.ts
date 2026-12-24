@@ -14,6 +14,8 @@ import {
   createLiveRetrieval,
   createLogger,
   createPipelineSteps,
+  createRetrievalMetrics,
+  createRunLedger,
   createRun,
   createSemaphore,
   createSystemClock,
@@ -27,6 +29,7 @@ import {
   markdownOf,
   maskSecrets,
   migrateDatabase,
+  MetricsRegistry,
   newRunId,
   openCassetteStore,
   openSqliteEvidenceStore,
@@ -423,6 +426,11 @@ function spendOf(config: Config): Result<{ apiKey: string; llm: LlmPort }, AppEr
 async function driveRun(params: DriveParams): Promise<number> {
   const { store, config, stores, apiKey, llm, runId } = params;
   const clock = createSystemClock();
+  // One registry per run, not per process: a `run.metrics` event claims what *this*
+  // run saw, and a process-wide registry would answer for every run the process
+  // ever held. The retrieval counts into the same one, so a run's log and its
+  // ledger describe the same work.
+  const registry = new MetricsRegistry();
   const retrieval = createLiveRetrieval({
     apiKey,
     store: stores.evidence,
@@ -430,6 +438,7 @@ async function driveRun(params: DriveParams): Promise<number> {
     // Where the search dials is deployment shape, not a flag: an operator behind a
     // proxy sets one variable and the run uses it.
     endpoint: searchEndpointOf(config),
+    metrics: createRetrievalMetrics(registry),
   });
   const steps = createPipelineSteps({
     runs: store,
@@ -507,6 +516,7 @@ async function driveRun(params: DriveParams): Promise<number> {
       steps: steps.value,
       llmSlots: slots.value,
       signal: controller.signal,
+      ledger: createRunLedger({ registry }),
     });
   } finally {
     clearInterval(heartbeat);

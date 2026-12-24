@@ -20,6 +20,7 @@ import { stepRetriedEventId } from "../domain/step-key.js";
 import { isTerminalStatus } from "../domain/status.js";
 import type { RunStatus } from "../domain/status.js";
 import type { Clock } from "../ports/clock.js";
+import type { RunLedgerPort } from "../ports/run-ledger.js";
 import type { RunStore } from "../ports/run-store.js";
 
 import type { PipelineSteps, RetrieveCallResult, StepCall, VerifyCallResult } from "./pipeline-steps.js";
@@ -86,6 +87,13 @@ export interface PipelineDeps {
   readonly retry?: RetryPolicy;
   readonly estimates?: PipelineEstimates;
   readonly corroboration?: CorroborationRequirement;
+  /**
+   * What the run reports about itself when it stops. Absent when nothing keeps a
+   * ledger — a suite about the schedule, a resumed run whose numbers lived in a
+   * process that is gone. A ledger is reported once, before the terminal status,
+   * never as a substitute for it (ADR-0023).
+   */
+  readonly ledger?: RunLedgerPort;
   /** The run was asked to stop: steps see it, waits honour it, the status says so. */
   readonly signal?: AbortSignal | undefined;
 }
@@ -97,6 +105,8 @@ export interface PipelineOutcome {
   readonly rounds: number;
   readonly degraded: readonly DegradeReason[];
   readonly hasReport: boolean;
+  /** Whether the log got a `run.metrics` from this run: false when nothing kept one. */
+  readonly metricsReported: boolean;
 }
 
 /**
@@ -222,7 +232,14 @@ export async function runPipeline(
     // rewriting history. #39 owns the resume that starts from where it stopped.
     const status = run.status;
 
-    return ok({ runId, status, rounds: 0, degraded: [], hasReport: status === "succeeded" || status === "degraded" });
+    return ok({
+      runId,
+      status,
+      rounds: 0,
+      degraded: [],
+      hasReport: status === "succeeded" || status === "degraded",
+      metricsReported: start.value.metricsReported,
+    });
   }
 
   const log = openLog(runId, deps);
@@ -250,6 +267,7 @@ export async function runPipeline(
   /** Write the terminal status once, and report what the log then says the run is. */
   const finish = (forced: RunStatus | null, cause: AppError | null): Result<PipelineOutcome, AppError> => {
     const status = forced ?? log.judge();
+    const metricsReported = reportLedger();
     const written = log.append({
       eventId: `${runId}:run:${status}`,
       payload: { type: "run.status", status },
@@ -267,9 +285,48 @@ export async function runPipeline(
       rounds: state.rounds,
       degraded: [...degraded],
       hasReport: actual === "succeeded" || actual === "degraded",
+      metricsReported,
     };
 
     return cause === null || (raced && isTerminalStatus(actual)) ? ok(outcome) : err(cause);
+  };
+
+  /**
+   * The run's own numbers, written immediately before the status that ends it.
+   *
+   * A ledger that cannot be written does not un-end the run: the numbers are a
+   * side channel, and a run that spent its money and produced a report must not
+   * become a failure because a histogram would not store. The boolean is how the
+   * caller learns it happened, instead of the log silently losing a fact.
+   */
+  const reportLedger = (): boolean => {
+    if (deps.ledger === undefined) {
+      return false;
+    }
+
+    const snapshot = deps.ledger.snapshot((deps.clock.now() - run.createdAt) / 1000);
+    if (snapshot === null) {
+      return false;
+    }
+
+    // The id is fixed, so a resumer that reaches the end again appends the same
+    // fact rather than a second one; the fold refuses a second ledger outright.
+    const written = log.append({
+      eventId: `${runId}:metrics`,
+      payload: { type: "run.metrics", counters: snapshot.counters, histograms: snapshot.histograms },
+    });
+
+    if (written.ok) {
+      return true;
+    }
+
+    // A resumer that reaches the end a second time replays that id with numbers
+    // read a moment later, and a changed payload is a conflict rather than the
+    // same fact. The log still holds a ledger, so the honest answer is the one
+    // the log gives — not "nothing was reported" while a reader sees it there.
+    const read = deps.runs.getRun(runId);
+
+    return read.ok && read.value.metricsReported;
   };
 
   /** A step or a store failed outright: stop, but leave a readable terminal state. */

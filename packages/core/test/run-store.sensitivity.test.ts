@@ -34,6 +34,7 @@ type Flaw =
   | "with-delete"
   | "stale-steps"
   | "dropped-usage"
+  | "stale-metrics"
   | "sloppy-list";
 
 const FLAWS: readonly Flaw[] = [
@@ -50,6 +51,7 @@ const FLAWS: readonly Flaw[] = [
   "with-delete",
   "stale-steps",
   "dropped-usage",
+  "stale-metrics",
   "sloppy-list",
 ];
 
@@ -83,6 +85,7 @@ const SENSITIVITY: Readonly<Record<string, readonly Flaw[]>> = {
   "keeps a degradation in the log without ending the run": ["stale-status"],
   "keeps a heartbeat as a fact about a run that stays where it was": ["stale-status"],
   "refuses a heartbeat whose clocks disagree, whatever the adapter": ["accept-anything"],
+  "records one ledger per run, and folds the marker that says it exists": ["stale-metrics"],
   "lists the newest runs first, at most as many as were asked for": ["sloppy-list"],
   "lists nothing when there are no runs, rather than failing": ["invented-run"],
 };
@@ -98,7 +101,7 @@ function flawedStore(flaw: Flaw): RunStore {
   switch (flaw) {
     case "dropped-create": {
       // Says yes, keeps nothing.
-      store.createRun = (run) => ok({ run, steps: [], lastSeq: 1 });
+      store.createRun = (run) => ok({ run, steps: [], metricsReported: false, lastSeq: 1 });
       break;
     }
     case "dropped-append": {
@@ -117,17 +120,17 @@ function flawedStore(flaw: Flaw): RunStore {
       // Accepts a duplicate id and a run that is not queued.
       store.createRun = (run) => {
         const first = base.createRun(run);
-        return first.ok ? first : ok({ run, steps: [], lastSeq: 1 });
+        return first.ok ? first : ok({ run, steps: [], metricsReported: false, lastSeq: 1 });
       };
       break;
     }
     case "invented-run": {
       store.getRun = (runId) => {
         const found = base.getRun(runId);
-        return found.ok ? found : ok({ run: runFixture({ id: runId }), steps: [], lastSeq: 1 });
+        return found.ok ? found : ok({ run: runFixture({ id: runId }), steps: [], metricsReported: false, lastSeq: 1 });
       };
       // The list invents too: a reader must not be handed a run that was never written.
-      store.listRuns = () => ok([{ run: runFixture({ id: "run_invented" }), steps: [], lastSeq: 1 }]);
+      store.listRuns = () => ok([{ run: runFixture({ id: "run_invented" }), steps: [], metricsReported: false, lastSeq: 1 }]);
       break;
     }
     case "stale-status": {
@@ -142,7 +145,12 @@ function flawedStore(flaw: Flaw): RunStore {
         const created = events.ok ? events.value[0] : undefined;
         const run = created?.payload.type === "run.created" ? created.payload.run : found.value.run;
 
-        return ok({ run, steps: found.value.steps, lastSeq: found.value.lastSeq });
+        return ok({
+          run,
+          steps: found.value.steps,
+          metricsReported: found.value.metricsReported,
+          lastSeq: found.value.lastSeq,
+        });
       };
       break;
     }
@@ -200,8 +208,22 @@ function flawedStore(flaw: Flaw): RunStore {
         return ok({
           run: found.value.run,
           steps: found.value.steps.map((step) => ({ ...step, status: "pending" as const })),
+          metricsReported: found.value.metricsReported,
           lastSeq: found.value.lastSeq,
         });
+      };
+      break;
+    }
+    case "stale-metrics": {
+      // Keeps the ledger in the log and never folds the marker: a reader is told
+      // the run has no numbers even though the numbers are right there.
+      store.getRun = (runId) => {
+        const found = base.getRun(runId);
+        if (!found.ok) {
+          return found;
+        }
+
+        return ok({ ...found.value, metricsReported: false });
       };
       break;
     }

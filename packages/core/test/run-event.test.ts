@@ -5,7 +5,7 @@ import { describe, it } from "vitest";
 import type { AppError, AppErrorCode } from "../src/domain/errors.js";
 import type { Result } from "../src/domain/result.js";
 import { projectEvent } from "../src/domain/run-event.js";
-import type { RunEvent, RunEventPayload, RunSnapshot } from "../src/domain/run-event.js";
+import type { RunEvent, RunEventPayload, RunMetricsPayload, RunSnapshot } from "../src/domain/run-event.js";
 import type { Run, Step } from "../src/domain/run.js";
 
 /**
@@ -458,7 +458,7 @@ describe("what happened to the run while it lived", () => {
 
   it("refuses a degradation reason nobody wrote down", () => {
     const failure = projectEvent(
-      folded(RUNNING),
+      folded(REPORTING),
       event(3, {
         type: "run.degraded",
         reason: "felt_slow",
@@ -482,7 +482,7 @@ describe("what happened to the run while it lived", () => {
   it("refuses a degradation in a round the run never reached", () => {
     expectErr(
       projectEvent(
-        folded(RUNNING),
+        folded(REPORTING),
         event(3, { type: "run.degraded", reason: "round_failed", atRound: -1, detail: "round -1" }),
       ),
       "E_INPUT_INVALID_VALUE",
@@ -490,7 +490,7 @@ describe("what happened to the run while it lived", () => {
     );
     expectErr(
       projectEvent(
-        folded(RUNNING),
+        folded(REPORTING),
         event(3, { type: "run.degraded", reason: "round_failed", atRound: 1.5, detail: "half a round" }),
       ),
       "E_INPUT_INVALID_VALUE",
@@ -537,6 +537,133 @@ describe("what happened to the run while it lived", () => {
       "E_STORE_NOT_FOUND",
       "degrade before creation",
     );
+  });
+});
+
+/**
+ * The ledger a run reports about itself: the one place where a number that only
+ * the process that ran can know (how long it took) enters the log. Everything
+ * else is a count the log can be re-read for, so this event is the exception and
+ * has to be worth it — one per run, refused twice.
+ */
+const LEDGER: RunMetricsPayload = {
+  type: "run.metrics",
+  counters: [
+    { family: "msa_source_hit_total", labels: { outcome: "hit" }, value: 3 },
+    { family: "msa_fetch_bytes_total", labels: { kind: "page" }, value: 4096 },
+  ],
+  histograms: [
+    {
+      family: "msa_run_duration_seconds",
+      labels: {},
+      bounds: [1, 5, 30],
+      bucketCounts: [0, 1, 2],
+      sum: 12.5,
+      count: 2,
+    },
+  ],
+};
+
+/** A run that is working: the only state in which a ledger may be reported. */
+const REPORTING: readonly RunEventPayload[] = [
+  { type: "run.created", run: RUN },
+  { type: "run.status", status: "running" },
+];
+
+describe("the run's own ledger", () => {
+  it("records the ledger as a fact that moves nothing but the cursor", () => {
+    const snapshot = folded([...REPORTING, LEDGER]);
+
+    assert.equal(snapshot.run.status, "running", "a ledger is written before the end, not as the end");
+    assert.equal(snapshot.metricsReported, true, "the log now carries the run's own numbers");
+    assert.equal(snapshot.lastSeq, 3, "it is a fact in the log like any other");
+    assert.equal(snapshot.steps.length, 0, "a ledger adds no step");
+  });
+
+  it("refuses a second ledger for the same run", () => {
+    const twice = projectEvent(folded([...REPORTING, LEDGER]), event(4, LEDGER));
+
+    expectErr(twice, "E_STORE_CONFLICT", "two ledgers");
+  });
+
+  it("refuses a family the registry would have refused at registration", () => {
+    // Same rule, same code as `#register`: a name outside the namespace, or a
+    // counter without `_total`, is a startup mistake that reached the log.
+    const noNamespace = projectEvent(
+      folded(REPORTING),
+      event(3, {
+        type: "run.metrics",
+        counters: [{ family: "source_hit_total", labels: {}, value: 1 }],
+        histograms: [],
+      }),
+    );
+    expectErr(noNamespace, "E_INTERNAL", "a family outside the namespace");
+
+    const noSuffix = projectEvent(
+      folded(REPORTING),
+      event(3, {
+        type: "run.metrics",
+        counters: [{ family: "msa_source_hit", labels: {}, value: 1 }],
+        histograms: [],
+      }),
+    );
+    expectErr(noSuffix, "E_INTERNAL", "a counter without _total");
+  });
+
+  it("refuses bucket counts that do not add up to the count", () => {
+    const decreasing = projectEvent(
+      folded(REPORTING),
+      event(3, {
+        type: "run.metrics",
+        counters: [],
+        histograms: [
+          {
+            family: "msa_run_duration_seconds",
+            labels: {},
+            bounds: [1, 5],
+            bucketCounts: [2, 1],
+            sum: 3,
+            count: 2,
+          },
+        ],
+      }),
+    );
+    expectErr(decreasing, "E_INPUT_INVALID_VALUE", "a bucket that shrinks");
+
+    const shortOfTheCount = projectEvent(
+      folded(REPORTING),
+      event(3, {
+        type: "run.metrics",
+        counters: [],
+        histograms: [
+          {
+            family: "msa_run_duration_seconds",
+            labels: {},
+            bounds: [1, 5],
+            bucketCounts: [1, 2],
+            sum: 3,
+            count: 3,
+          },
+        ],
+      }),
+    );
+    expectErr(shortOfTheCount, "E_INPUT_INVALID_VALUE", "buckets that do not reach +Inf");
+  });
+
+  it("refuses a ledger for a run that is not running", () => {
+    // A queued or finished run has no ledger of its own to report: writing one
+    // would be a snapshot nobody took.
+    expectErr(
+      projectEvent(folded([{ type: "run.created", run: RUN }]), event(2, LEDGER)),
+      "E_STORE_CONFLICT",
+      "queued -> ledger",
+    );
+
+    const done = folded([
+      ...REPORTING,
+      { type: "run.status", status: "succeeded" },
+    ]);
+    expectErr(projectEvent(done, event(4, LEDGER)), "E_STORE_CONFLICT", "finished -> ledger");
   });
 });
 

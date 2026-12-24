@@ -1,6 +1,8 @@
 import { appError } from "./errors.js";
 import type { AppError, AppErrorCode, AppErrorDetails } from "./errors.js";
 import type { ReportStats } from "./claim.js";
+import { isCounterName, isFamilyName } from "./metrics.js";
+import type { CounterSample, HistogramSample } from "./metrics.js";
 import { err, ok } from "./result.js";
 import type { Result } from "./result.js";
 import type { Run, Step } from "./run.js";
@@ -31,6 +33,7 @@ export const RUN_EVENT_TYPES = [
   "step.reopened",
   "run.degraded",
   "run.heartbeat",
+  "run.metrics",
 ] as const;
 
 export type RunEventType = (typeof RUN_EVENT_TYPES)[number];
@@ -175,6 +178,22 @@ export interface RunHeartbeatPayload {
   readonly at: number;
 }
 
+/**
+ * The Run's own ledger, written once, immediately before it says how it ended.
+ *
+ * This is the tenth event type and the only one written for the metrics' sake:
+ * a count can always be re-derived from the events, but a duration cannot — the
+ * log knows when things happened, not how long the process was busy — so the one
+ * process that ran the Run reports what it saw instead of letting a reader guess
+ * (ADR-0023). Idempotent by construction: at most one per Run, and the second is
+ * a conflict rather than a second opinion.
+ */
+export interface RunMetricsPayload {
+  readonly type: "run.metrics";
+  readonly counters: readonly CounterSample[];
+  readonly histograms: readonly HistogramSample[];
+}
+
 export type RunEventPayload =
   | RunCreatedPayload
   | RunStatusPayload
@@ -184,7 +203,8 @@ export type RunEventPayload =
   | StepRetriedPayload
   | StepReopenedPayload
   | RunDegradedPayload
-  | RunHeartbeatPayload;
+  | RunHeartbeatPayload
+  | RunMetricsPayload;
 
 /** What a caller hands the store. `seq` and `runId` are the store's to assign. */
 export interface RunEventDraft {
@@ -204,6 +224,12 @@ export interface RunEvent extends RunEventDraft {
 export interface RunSnapshot {
   readonly run: Run;
   readonly steps: readonly Step[];
+  /**
+   * Whether the log already carries the Run's own ledger. A marker rather than a
+   * payload: what a `run.metrics` said is a fact in the log, and copying it into
+   * the projection would be a second answer to the same question.
+   */
+  readonly metricsReported: boolean;
   readonly lastSeq: number;
 }
 
@@ -235,6 +261,24 @@ function invalidValue(message: string, details: AppErrorDetails): AppError {
   return appError("E_INPUT_INVALID_VALUE", message, details);
 }
 
+/**
+ * The snapshot after one fact: the cursor always moves, and whatever the event
+ * does not change is carried forward. One place, so a new marker cannot be
+ * dropped by eight copies of the same object literal.
+ */
+function advanced(
+  current: RunSnapshot,
+  event: RunEvent,
+  change: { readonly run?: Run; readonly steps?: readonly Step[]; readonly metricsReported?: boolean } = {},
+): RunSnapshot {
+  return {
+    run: change.run ?? current.run,
+    steps: change.steps ?? current.steps,
+    metricsReported: change.metricsReported ?? current.metricsReported,
+    lastSeq: event.seq,
+  };
+}
+
 function addStep(current: RunSnapshot, event: RunEvent, step: Step): Result<RunSnapshot, AppError> {
   if (step.runId !== current.run.id) {
     return err(
@@ -249,7 +293,7 @@ function addStep(current: RunSnapshot, event: RunEvent, step: Step): Result<RunS
     return err(conflict(event.runId, event.eventId, `step ${step.id} already exists in run ${current.run.id}`));
   }
 
-  return ok({ run: current.run, steps: [...current.steps, step], lastSeq: event.seq });
+  return ok(advanced(current, event, { steps: [...current.steps, step] }));
 }
 
 function moveStep(
@@ -275,11 +319,11 @@ function moveStep(
 
   const moved: Step = { ...step, status, attempts };
 
-  return ok({
-    run: current.run,
-    steps: current.steps.map((candidate) => (candidate.id === stepId ? moved : candidate)),
-    lastSeq: event.seq,
-  });
+  return ok(
+    advanced(current, event, {
+      steps: current.steps.map((candidate) => (candidate.id === stepId ? moved : candidate)),
+    }),
+  );
 }
 
 /**
@@ -301,7 +345,7 @@ export function projectEvent(
         );
       }
 
-      return ok({ run: payload.run, steps: [], lastSeq: event.seq });
+      return ok({ run: payload.run, steps: [], metricsReported: false, lastSeq: event.seq });
     }
 
     case "run.status": {
@@ -313,11 +357,7 @@ export function projectEvent(
         return err(illegalRunEdge(event, current.run.status, payload.status));
       }
 
-      return ok({
-        run: { ...current.run, status: payload.status },
-        steps: current.steps,
-        lastSeq: event.seq,
-      });
+      return ok(advanced(current, event, { run: { ...current.run, status: payload.status } }));
     }
 
     case "step.created": {
@@ -374,6 +414,14 @@ export function projectEvent(
       }
 
       return noteHeartbeat(current, event, payload);
+    }
+
+    case "run.metrics": {
+      if (current === null) {
+        return err(notFound(event.runId));
+      }
+
+      return recordMetrics(current, event, payload);
     }
 
     default: {
@@ -598,11 +646,11 @@ function reopenStep(
   // questions, two answers — a `step.status` still cannot rewind a step.
   const reopened: Step = { ...step, status: "pending", attempts: payload.attempt };
 
-  return ok({
-    run: current.run,
-    steps: current.steps.map((candidate) => (candidate.id === payload.stepId ? reopened : candidate)),
-    lastSeq: event.seq,
-  });
+  return ok(
+    advanced(current, event, {
+      steps: current.steps.map((candidate) => (candidate.id === payload.stepId ? reopened : candidate)),
+    }),
+  );
 }
 /**
  * What the run gave up, recorded while it is still working.
@@ -667,7 +715,131 @@ function noteHeartbeat(
 
 /** A fact that moves nothing but the log's own cursor. */
 function noteFact(current: RunSnapshot, event: RunEvent): RunSnapshot {
-  return { run: current.run, steps: current.steps, lastSeq: event.seq };
+  return advanced(current, event);
+}
+
+/**
+ * The Run's ledger: at most one, only while the Run is being worked on, and only
+ * with family names the registry would have accepted at registration.
+ *
+ * The three refusals are three different mistakes. Two ledgers is a process that
+ * could not tell it had already reported (a conflict: the log holds one answer
+ * and the second would be a second opinion). A ledger on a run that is queued or
+ * finished is a snapshot of a run that was not running (also a conflict). A name
+ * or a bucket count that does not add up is a bug that reached the log, which is
+ * what `E_INTERNAL` says everywhere else in this repository.
+ */
+function recordMetrics(
+  current: RunSnapshot,
+  event: RunEvent,
+  payload: RunMetricsPayload,
+): Result<RunSnapshot, AppError> {
+  if (current.metricsReported) {
+    return err(
+      conflict(event.runId, event.eventId, `run ${event.runId} has already reported its ledger`),
+    );
+  }
+
+  if (current.run.status !== "running") {
+    return err(
+      conflict(
+        event.runId,
+        event.eventId,
+        `run ${event.runId} is ${current.run.status}; only a running run reports a ledger`,
+      ),
+    );
+  }
+
+  for (const sample of payload.counters) {
+    // The same two rules `#register` applies, from the same constants: a total
+    // named otherwise is a query waiting to be written wrong.
+    if (!isCounterName(sample.family)) {
+      return err(
+        appError(
+          "E_INTERNAL",
+          `run ${event.runId} reported ${sample.family}, which is not a counter family the registry would register`,
+          { runId: event.runId, family: sample.family },
+        ),
+      );
+    }
+
+    if (!Number.isFinite(sample.value) || sample.value < 0) {
+      return err(
+        invalidValue(
+          `run ${event.runId} reported ${sample.family} as ${String(sample.value)}, which is not a total`,
+          { runId: event.runId, family: sample.family },
+        ),
+      );
+    }
+  }
+
+  for (const sample of payload.histograms) {
+    if (!isFamilyName(sample.family)) {
+      return err(
+        appError(
+          "E_INTERNAL",
+          `run ${event.runId} reported ${sample.family}, which is not a family name the registry would register`,
+          { runId: event.runId, family: sample.family },
+        ),
+      );
+    }
+
+    if (!plausibleHistogram(sample)) {
+      return err(
+        invalidValue(
+          `run ${event.runId} reported ${sample.family} with buckets that do not add up`,
+          { runId: event.runId, family: sample.family },
+        ),
+      );
+    }
+  }
+
+  return ok(advanced(current, event, { metricsReported: true }));
+}
+
+/**
+ * Whether a histogram series can be read back into the shape it claims: one
+ * bound per bucket, bounds rising, counts cumulative and never above the count,
+ * and the last bucket reaching the `+Inf` the exposition would have printed.
+ */
+function plausibleHistogram(sample: HistogramSample): boolean {
+  const { bounds, bucketCounts, sum, count } = sample;
+
+  if (bounds.length === 0 || bounds.length !== bucketCounts.length) {
+    return false;
+  }
+  if (!Number.isInteger(count) || count < 0 || !Number.isFinite(sum) || sum < 0) {
+    return false;
+  }
+
+  for (const [index, bound] of bounds.entries()) {
+    if (!Number.isFinite(bound) || bound <= 0) {
+      return false;
+    }
+
+    const previous = bounds[index - 1];
+    if (previous !== undefined && bound <= previous) {
+      return false;
+    }
+
+    const currentCount = bucketCounts[index];
+    if (currentCount === undefined || !Number.isInteger(currentCount) || currentCount < 0) {
+      return false;
+    }
+
+    const before = bucketCounts[index - 1];
+    if (before !== undefined && currentCount < before) {
+      return false;
+    }
+
+    if (currentCount > count) {
+      return false;
+    }
+  }
+
+  // The `+Inf` bucket is the count: a series whose widest bucket is short of it
+  // has observations that landed nowhere.
+  return bucketCounts[bucketCounts.length - 1] === count;
 }
 
 

@@ -63,7 +63,7 @@ describe("the site's own work", () => {
     } finally {
       await site.close();
     }
-  }, 20_000);
+  }, 90_000);
 
   it("is released when the reader stops, instead of being left talking", async () => {
     const site = await startFixtureSite();

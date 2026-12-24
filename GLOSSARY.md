@@ -9,8 +9,12 @@
 _Avoid_: Job, Task, Query, Session
 
 **Run Event**:
-Run 日志里的一条不可变事实（创建、状态迁移、Step 生命周期），带按 Run 稠密的序号。Run 的当前状态是这些事件折叠出的投影，不是与日志并列的另一份记录。
+Run 日志里的一条不可变事实（创建、状态迁移、Step 生命周期、自报账本），带按 Run 稠密的序号。Run 的当前状态是这些事件折叠出的投影，不是与日志并列的另一份记录。
 _Avoid_: Log entry, Audit row, Message
+
+**Run Ledger**:
+一次 Run 在结束前对自己指标的一份快照，作为 `run.metrics` 事件写进它的日志（ADR-0023）。它只带无量纲之外的、只有当时活着的进程才看得见的数（今天只有墙钟时长），其余家族由读面从日志数出；一份，且只一份——`RunSnapshot.metricsReported` 是「报过账」的折叠结果，第二份被折叠拒绝。
+_Avoid_: Metrics row, Sample table, Telemetry dump
 
 **Stage**:
 版本内的一个工程阶段，以一组可验收的质量属性为界，出口处有闸门。

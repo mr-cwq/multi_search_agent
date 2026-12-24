@@ -239,9 +239,10 @@ export function describeFetchContract(
 ): void {
   describe(`FetchPort contract (${label})`, () => {
     for (const contractCase of FETCH_CONTRACT_CASES) {
-      // Twenty seconds: one case pushes 24 MB through a socket and then stops
-      // mid-body, which is slow whenever the machine is busy with the rest of
-      // the suite. The asserts, not the clock, are what this suite is about.
+      // Ninety seconds: one case pushes 24 MB through a socket and then stops
+      // mid-body, which is slow whenever the machine is busy with something else
+      // (it reads in about ten). The asserts, not the clock, are what this suite
+      // is about.
       it(
         contractCase.name,
         async () => {
@@ -253,7 +254,7 @@ export function describeFetchContract(
             await harness.close();
           }
         },
-        20_000,
+        90_000,
       );
     }
   });

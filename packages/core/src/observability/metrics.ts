@@ -1,4 +1,6 @@
 import { appError } from "../domain/errors.js";
+import { COUNTER_SUFFIX, METRIC_NAMESPACE, isMetricName } from "../domain/metrics.js";
+import type { CounterSample, HistogramSample, MetricsSnapshot } from "../domain/metrics.js";
 
 /**
  * The metrics port and its one output format. Every metric goes through this
@@ -23,10 +25,8 @@ export const DEFAULT_HISTOGRAM_BUCKETS = [
   0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300,
 ] as const;
 
-const NAMESPACE = "msa_";
-const METRIC_NAME = /^[a-zA-Z_:][a-zA-Z0-9_:]*$/;
+/** Label names are the registry's own rule; family names are the domain's (see below). */
 const LABEL_NAME = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
-const COUNTER_SUFFIX = "_total";
 
 export interface Labels {
   readonly [name: string]: string;
@@ -306,6 +306,58 @@ export class MetricsRegistry {
     return lines.length === 0 ? "" : `${lines.join("\n")}\n`;
   }
 
+  /**
+   * The same numbers as {@link render}, in the shape the log can carry.
+   *
+   * It exists for one reader: the Run that reports its own ledger before it ends
+   * (ADR-0023). A snapshot and a scrape therefore cannot disagree — they read one
+   * registry — and a family nobody recorded is absent rather than zero, because a
+   * measurement nobody took is not a measurement of zero.
+   */
+  snapshot(): MetricsSnapshot {
+    const families = [...this.#families.values()]
+      .filter(hasSamples)
+      .sort((left, right) => compareNames(left.name, right.name));
+    const counters: CounterSample[] = [];
+    const histograms: HistogramSample[] = [];
+
+    for (const family of families) {
+      if (family.kind === "histogram") {
+        for (const key of [...family.series.keys()].sort(compareNames)) {
+          const series = family.series.get(key);
+          if (series !== undefined) {
+            histograms.push({
+              family: family.name,
+              labels: { ...series.labels },
+              bounds: [...family.buckets],
+              bucketCounts: [...series.counts],
+              sum: series.sum,
+              count: series.count,
+            });
+          }
+        }
+
+        continue;
+      }
+
+      // A gauge is "what is true as this is read", not part of a ledger: how many
+      // pages are in the store right now is the store's answer, and freezing it
+      // into the run's history would be a second one.
+      if (family.kind === "gauge") {
+        continue;
+      }
+
+      for (const key of [...family.samples.keys()].sort(compareNames)) {
+        const sample = family.samples.get(key);
+        if (sample !== undefined) {
+          counters.push({ family: family.name, labels: { ...sample.labels }, value: sample.value });
+        }
+      }
+    }
+
+    return { counters, histograms };
+  }
+
   #register(
     kind: MetricKind,
     name: string,
@@ -313,11 +365,11 @@ export class MetricsRegistry {
     labelNames: readonly string[],
     buckets: readonly number[] = [],
   ): Family {
-    if (!METRIC_NAME.test(name)) {
+    if (!isMetricName(name)) {
       reject(`"${name}" is not a valid metric name`);
     }
-    if (!name.startsWith(NAMESPACE)) {
-      reject(`metric ${name} must start with ${NAMESPACE}: one namespace per process`);
+    if (!name.startsWith(METRIC_NAMESPACE)) {
+      reject(`metric ${name} must start with ${METRIC_NAMESPACE}: one namespace per process`);
     }
     if (kind === "counter" && !name.endsWith(COUNTER_SUFFIX)) {
       reject(`counter ${name} must end in ${COUNTER_SUFFIX}: that suffix is what makes rate() mean per second`);

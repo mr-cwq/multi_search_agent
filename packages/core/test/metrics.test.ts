@@ -221,6 +221,49 @@ describe("metrics registry", () => {
       { name: "msa_build_info", labels: { version: "0.1.0", node: "v22.23.0" }, value: 1 },
     ]);
   });
+
+  it("snapshots what was recorded, so a run can report its own ledger", () => {
+    const registry = new MetricsRegistry();
+    const hits = registry.counter("msa_source_hit_total", "Hits.", ["outcome"]);
+    const latency = registry.histogram("msa_run_duration_seconds", "How long.", [], [1, 5]);
+
+    hits.inc({ outcome: "hit" }, 3);
+    hits.inc({ outcome: "empty" }, 1);
+    latency.observe(1);
+    latency.observe(7);
+
+    const snapshot = registry.snapshot();
+
+    // The same numbers as the exposition, in the shape a log event can carry: a
+    // scrape and a snapshot that disagreed would be two answers to one question.
+    assert.deepEqual(
+      snapshot.counters.map((sample) => [sample.family, sample.labels, sample.value]),
+      [
+        ["msa_source_hit_total", { outcome: "empty" }, 1],
+        ["msa_source_hit_total", { outcome: "hit" }, 3],
+      ],
+    );
+    assert.deepEqual(snapshot.histograms, [
+      {
+        family: "msa_run_duration_seconds",
+        labels: {},
+        bounds: [1, 5],
+        bucketCounts: [1, 1],
+        sum: 8,
+        count: 2,
+      },
+    ]);
+  });
+
+  it("snapshots nothing for a family that never recorded anything", () => {
+    const registry = new MetricsRegistry();
+    registry.counter("msa_source_hit_total", "Hits.", ["outcome"]);
+    registry.histogram("msa_run_duration_seconds", "How long.");
+
+    // A family with no samples is not a zero: it is a family this run never used,
+    // and reporting it as 0 would put a measurement nobody took into the log.
+    assert.deepEqual(registry.snapshot(), { counters: [], histograms: [] });
+  });
 });
 
 function familiesCount(body: string): number {

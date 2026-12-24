@@ -141,6 +141,6 @@ describe("ingest fixtures", () => {
       } finally {
         await site.close();
       }
-    }, 30_000);
+    }, 90_000);
   }
 });

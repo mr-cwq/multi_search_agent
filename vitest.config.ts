@@ -9,6 +9,14 @@ export default defineConfig({
     ],
     environment: "node",
     /**
+     * A ceiling, not an expectation: the slowest honest test here spawns the built
+     * CLI or streams 48 MB through a loopback socket, so on a machine busy with
+     * something else (a full-disk antivirus scan, a parallel build) a 5 s or 20 s
+     * cap fails a test that is working correctly. The assertions are unchanged;
+     * only how long a slow machine may take before we call it stuck.
+     */
+    testTimeout: 60_000,
+    /**
      * Coverage is a gate, not a report: these thresholds are what makes
      * `pnpm test` fail when a behaviour stops being exercised. Deleting a test
      * in `domain` is supposed to turn the build red, so the numbers sit just

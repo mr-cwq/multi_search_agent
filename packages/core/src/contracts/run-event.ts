@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { APP_ERROR_CODES } from "../domain/errors.js";
 import type { AppError } from "../domain/errors.js";
+import type { CounterSample, HistogramSample } from "../domain/metrics.js";
 import type { Result } from "../domain/result.js";
 import { DEGRADE_REASONS, RETRY_CLASSES, STEP_OUTCOMES } from "../domain/run-event.js";
 import type {
@@ -9,6 +10,7 @@ import type {
   RunDegradedPayload,
   RunEventPayload,
   RunHeartbeatPayload,
+  RunMetricsPayload,
   RunStatusPayload,
   StepCreatedPayload,
   StepEndedPayload,
@@ -111,6 +113,36 @@ export const RunHeartbeatPayloadSchema = z
   })
   .strict() satisfies z.ZodType<RunHeartbeatPayload>;
 
+/** Labels are a closed map of strings; the family name rules are the fold's, not the schema's. */
+const MetricLabelsSchema = z.record(z.string().min(1), z.string());
+
+export const CounterSampleSchema = z
+  .object({
+    family: z.string().min(1),
+    labels: MetricLabelsSchema,
+    value: z.number().nonnegative(),
+  })
+  .strict() satisfies z.ZodType<CounterSample>;
+
+export const HistogramSampleSchema = z
+  .object({
+    family: z.string().min(1),
+    labels: MetricLabelsSchema,
+    bounds: z.array(z.number()).min(1),
+    bucketCounts: z.array(z.number().int().nonnegative()).min(1),
+    sum: z.number().nonnegative(),
+    count: z.number().int().nonnegative(),
+  })
+  .strict() satisfies z.ZodType<HistogramSample>;
+
+export const RunMetricsPayloadSchema = z
+  .object({
+    type: z.literal("run.metrics"),
+    counters: z.array(CounterSampleSchema),
+    histograms: z.array(HistogramSampleSchema),
+  })
+  .strict() satisfies z.ZodType<RunMetricsPayload>;
+
 export const RunEventPayloadSchema = z.discriminatedUnion("type", [
   RunCreatedPayloadSchema,
   RunStatusPayloadSchema,
@@ -121,6 +153,7 @@ export const RunEventPayloadSchema = z.discriminatedUnion("type", [
   StepReopenedPayloadSchema,
   RunDegradedPayloadSchema,
   RunHeartbeatPayloadSchema,
+  RunMetricsPayloadSchema,
 ]) satisfies z.ZodType<RunEventPayload>;
 
 /** Every type the union above covers; the contract test holds it against `RUN_EVENT_TYPES`. */

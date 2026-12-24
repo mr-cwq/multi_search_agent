@@ -90,12 +90,15 @@ describe("migrations", () => {
     expect(migrateDatabase(path).ok).toBe(true);
 
     // Rewind to what the 0.1.0 schema looked like before evidence existed: the
-    // first two migrations applied, the documents and evidence tables gone.
-    // This is the "old database" case the ticket names.
+    // first two migrations applied, the documents and evidence tables gone. This
+    // is the "old database" case the ticket names. Columns added by a later
+    // migration go too — a rewind that left them behind would be a database that
+    // never existed, and 0005 would fail on a column it had already added.
     const db = new Database(path);
     db.exec("DROP TABLE step_outputs");
     db.exec("DROP TABLE evidence");
     db.exec("DROP TABLE documents");
+    db.exec("ALTER TABLE runs DROP COLUMN metrics_reported");
     db.prepare("DELETE FROM schema_migrations WHERE version > 2").run();
     db.pragma("user_version = 2");
     db.close();
@@ -104,7 +107,11 @@ describe("migrations", () => {
 
     expect(report.ok).toBe(true);
     if (report.ok) {
-      expect(report.value.applied).toEqual(["0003-documents-and-evidence", "0004-step-outputs"]);
+      expect(report.value.applied).toEqual([
+        "0003-documents-and-evidence",
+        "0004-step-outputs",
+        "0005-runs-metrics-reported",
+      ]);
       expect(report.value.version).toBe(KNOWN_SCHEMA_VERSION);
     }
     expect(readVersion(path)).toBe(KNOWN_SCHEMA_VERSION);
@@ -131,7 +138,7 @@ describe("migrations", () => {
 
     expect(report.ok).toBe(true);
     if (report.ok) {
-      expect(report.value.applied).toEqual(["0004-step-outputs"]);
+      expect(report.value.applied).toEqual(["0004-step-outputs", "0005-runs-metrics-reported"]);
       expect(report.value.version).toBe(KNOWN_SCHEMA_VERSION);
     }
 

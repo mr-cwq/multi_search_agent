@@ -133,6 +133,11 @@ CREATE TABLE step_outputs (
 -- so it would pass a payload the domain refuses.
 `.trim(),
   },
+  {
+    version: 5,
+    name: "0005-runs-metrics-reported",
+    sql: "ALTER TABLE runs ADD COLUMN metrics_reported INTEGER NOT NULL DEFAULT 0;",
+  },
 ];
 
 export const KNOWN_SCHEMA_VERSION = MIGRATIONS.length;

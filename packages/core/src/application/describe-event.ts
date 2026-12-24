@@ -84,6 +84,21 @@ function detailOf(payload: RunEventPayload): string {
       // be the one thing a heartbeat must not do.
       return "";
 
+    case "run.metrics": {
+      // How much ledger there is, not what is in it: one line per sample would
+      // bury the run's story, and the values are in the payload for `msa export`.
+      const families = new Set<string>();
+
+      for (const sample of payload.counters) {
+        families.add(sample.family);
+      }
+      for (const sample of payload.histograms) {
+        families.add(sample.family);
+      }
+
+      return `families=${String(families.size)} counters=${String(payload.counters.length)} histograms=${String(payload.histograms.length)}`;
+    }
+
     default:
       return `payload=${JSON.stringify(payload)}`;
   }
