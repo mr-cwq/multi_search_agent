@@ -11,7 +11,7 @@ import {
   createRun,
   createSemaphore,
   createSystemClock,
-  publishedReportFrom,
+  latestPublishedReport,
   runPipeline,
   usageOf,
 } from "@msa/core";
@@ -125,9 +125,9 @@ describe("the report suite, live", () => {
 
         const listed = runs.listEvents(`live_${spec.id}`);
         const events = listed.ok ? listed.value : [];
-        const stored = outputs.get(`live_${spec.id}`, "support-gate");
-        const read = stored.ok ? publishedReportFrom(stored.value) : null;
-        const published = read !== null && read.ok ? read.value : null;
+        // The newest judgement, because a run that recovered publishes twice.
+        const read = latestPublishedReport(runs, outputs, `live_${spec.id}`);
+        const published = read.ok ? read.value : null;
         const report =
           published === null
             ? null

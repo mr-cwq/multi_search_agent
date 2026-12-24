@@ -1,5 +1,13 @@
-import { carveReserve, decideBudget, openBudget, settleSynthesis } from "../domain/budget.js";
+import {
+  carveReserve,
+  decideBudget,
+  openBudget,
+  reserveFor,
+  settleSynthesis,
+  spendableOf,
+} from "../domain/budget.js";
 import type { BudgetLedger } from "../domain/budget.js";
+import { overRefused, RECOVERY_REFUSAL_PERCENT } from "../domain/claim.js";
 import { corroborationOf } from "../domain/corroboration.js";
 import type { CorroborationRequirement, DocumentedItem } from "../domain/corroboration.js";
 import { appError } from "../domain/errors.js";
@@ -14,7 +22,7 @@ import type { RunStatus } from "../domain/status.js";
 import type { Clock } from "../ports/clock.js";
 import type { RunStore } from "../ports/run-store.js";
 
-import type { PipelineSteps, RetrieveCallResult, StepCall } from "./pipeline-steps.js";
+import type { PipelineSteps, RetrieveCallResult, StepCall, VerifyCallResult } from "./pipeline-steps.js";
 import { cancelledWhileWaiting, delayFor, retriesFor, retryClassOf } from "./retry.js";
 import { DEFAULT_RETRY } from "./retry.js";
 import type { RetryPolicy } from "./retry.js";
@@ -90,6 +98,34 @@ export interface PipelineOutcome {
   readonly degraded: readonly DegradeReason[];
   readonly hasReport: boolean;
 }
+
+/**
+ * What one round came to. `stopped` is a budget decision taken before any query
+ * was sent — the round's degrade is already in the log — and `cancelled` is the
+ * operator's, which outranks whatever the round had read.
+ */
+interface RoundRun {
+  readonly kind: "ran" | "stopped" | "cancelled";
+  readonly ledger: BudgetLedger;
+  /** The queries this round sent, or would have: a halving carries to the next one. */
+  readonly queries: readonly string[];
+  readonly evidence: readonly DocumentedItem[];
+}
+
+/**
+ * What one pass at the report came to. `no_draft` is "the step wrote nothing",
+ * which the log already explains; `cancelled` is the operator's answer, which is
+ * not a judgement of the draft.
+ */
+type ReportPass =
+  | { readonly kind: "judged"; readonly ledger: BudgetLedger; readonly verdict: VerifyCallResult }
+  | { readonly kind: "no_draft"; readonly ledger: BudgetLedger }
+  | { readonly kind: "cancelled"; readonly ledger: BudgetLedger };
+
+/** What the recovery bought: a second judgement, or nothing worth replacing the first with. */
+type Salvage =
+  | { readonly kind: "cancelled"; readonly ledger: BudgetLedger }
+  | { readonly kind: "done"; readonly ledger: BudgetLedger; readonly verdict: VerifyCallResult | null };
 
 function aborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
@@ -353,75 +389,73 @@ export async function runPipeline(
   // to satisfy the requirement inside one round.
   const read: DocumentedItem[] = [];
 
-  for (let round = 1; round <= run.constraints.maxRounds; round += 1) {
-    // A cancel that landed during the step before this one ends the run here,
-    // before a round is opened: a cancelled run does not start new work.
-    if (aborted(signal)) {
-      return finish("cancelled", null);
-    }
-
-    const mayOpen = decideBudget(ledger, { kind: "open_round", costMicroUsd: estimates.round });
+  /**
+   * One round: the budget's two questions, the queries, and the retrieval.
+   *
+   * It answers what the caller needs to decide whether another round is worth
+   * opening — the ledger after the round, the width it ended up searching, and
+   * what it read — and never that decision itself, because whether to read again
+   * is a fact about the run rather than about the round.
+   */
+  const roundOf = async (round: number, before: BudgetLedger): Promise<Result<RoundRun, AppError>> => {
+    const mayOpen = decideBudget(before, { kind: "open_round", costMicroUsd: estimates.round });
     if (!mayOpen.ok) {
-      return fail(mayOpen);
+      return mayOpen;
     }
 
     if (mayOpen.value.kind === "stop") {
       const stopped = degradeWith(mayOpen.value.reason, round, "another round no longer fits in the budget");
-      if (!stopped.ok) {
-        return stopped;
-      }
 
-      break;
+      return stopped.ok ? ok({ kind: "stopped", ledger: before, queries, evidence: [] }) : stopped;
     }
 
-    const queryCount = Math.max(queries.length, 1);
+    let ledger = before;
+    let sent = [...queries];
+    const queryCount = Math.max(sent.length, 1);
     const sending = decideBudget(ledger, {
       kind: "send_queries",
       costMicroUsd: estimates.query * queryCount,
       queryCount,
     });
     if (!sending.ok) {
-      return fail(sending);
+      return sending;
     }
 
     if (sending.value.kind === "stop") {
       const stopped = degradeWith(sending.value.reason, round, "this round could not afford its queries");
-      if (!stopped.ok) {
-        return stopped;
-      }
 
-      break;
+      return stopped.ok ? ok({ kind: "stopped", ledger, queries: sent, evidence: [] }) : stopped;
     }
 
     if (sending.value.kind === "halve_queries") {
       const halved = degradeWith(
         sending.value.reason,
         round,
-        `this round searches ${String(sending.value.queries)} of ${String(queries.length)} queries to stay inside the budget`,
+        `this round searches ${String(sending.value.queries)} of ${String(sent.length)} queries to stay inside the budget`,
       );
       if (!halved.ok) {
         return halved;
       }
 
-      queries = queries.slice(0, sending.value.queries);
+      sent = sent.slice(0, sending.value.queries);
     }
 
     const retrieved = await retrying(() =>
       attempt(
-        () => deps.steps.retrieve({ runId, round, queries, upstreamHash, signal }),
+        () => deps.steps.retrieve({ runId, round, queries: sent, upstreamHash, signal }),
         // A round fetches; it does not talk to the model, so it holds no model slot.
         false,
       ),
     );
     if (!retrieved.ok) {
-      return fail(retrieved);
+      return retrieved;
     }
 
     // A round that ended because the run was cancelled did not fail: recording it
     // as `round_failed` would let a cancelled run keep opening rounds and claim
     // three failures nobody could have fixed.
     if (aborted(signal) || retrieved.value.code === "E_CANCELLED") {
-      return finish("cancelled", null);
+      return ok({ kind: "cancelled", ledger, queries: sent, evidence: [] });
     }
 
     state.rounds = round;
@@ -445,7 +479,228 @@ export async function runPipeline(
     }
 
     ledger = log.refold(ledger);
-    read.push(...evidenceOf(retrieved.value));
+
+    return ok({ kind: "ran", ledger, queries: sent, evidence: evidenceOf(retrieved.value) });
+  };
+
+  /**
+   * One pass at the report: write the draft, settle what it cost, judge it.
+   *
+   * A run walks this once, or twice when the first judgement refused too much of
+   * the draft. The two passes differ only in which step and which evidence they
+   * name, so the money and the ordering are written once — a second draft that
+   * settled its own way would be a second budget.
+   */
+  const draftAndJudge = async (pass: number, before: BudgetLedger): Promise<Result<ReportPass, AppError>> => {
+    let ledger = log.refold(before);
+    // The rounds this pass covers: what the report's metadata says it rests on.
+    const covered = Math.max(state.rounds, 1);
+
+    // Whether the reserve can pay for a call is the ledger's question, not the
+    // step's: a step that decided it would be a second budget. A `stop` here is not
+    // a failure — it is the checklist draft ADR-0013 keeps for exactly this case.
+    const payForReport = decideBudget(ledger, { kind: "synthesize", costMicroUsd: estimates.synthesis });
+    if (!payForReport.ok) {
+      return payForReport;
+    }
+
+    const synthesized = await retrying(() =>
+      attempt(
+        () =>
+          deps.steps.synthesize({
+            runId,
+            round: covered,
+            pass,
+            outline: plan.outline,
+            upstreamHash,
+            affordable: payForReport.value.kind === "proceed",
+            signal,
+          }),
+        true,
+      ),
+    );
+    if (!synthesized.ok) {
+      return synthesized;
+    }
+
+    const reported = record(synthesized.value.degrade);
+    if (!reported.ok) {
+      return reported;
+    }
+
+    // The reserve is an estimate (ADR-0013). Settling it against what the report
+    // actually cost is how an overrun becomes a recorded fact instead of a silently
+    // negative balance: the difference comes out of the spendable side, and the log
+    // says so.
+    const afterReport = log.refold(ledger);
+    const reportSpend = afterReport.spentMicroUsd - ledger.spentMicroUsd;
+    const reserved = ledger.reserveMicroUsd;
+    const settled = settleSynthesis(ledger, reportSpend);
+    ledger = settled.ledger;
+
+    if (settled.overrunMicroUsd > 0) {
+      const noted = degradeWith(
+        "budget_overrun",
+        covered,
+        `the report cost ${String(settled.overrunMicroUsd)} micro dollars more than the ${String(reserved)} it had reserved`,
+      );
+      if (!noted.ok) {
+        return noted;
+      }
+    }
+
+    if (!synthesized.value.hasReport || synthesized.value.outputHash === null) {
+      // A draft that was not written is already a failed step in the log, and
+      // `outcomeOf` reads that: there is nothing to gate.
+      return ok({ kind: "no_draft", ledger });
+    }
+
+    if (aborted(signal)) {
+      // The operator asked the run to stop while the draft was being written. The
+      // draft is history now, and history is not judged on the operator's behalf:
+      // gating it would publish a report for a run the log calls cancelled, and
+      // every reader that asks the log "does this run have a report?" would then
+      // get one answer from the steps and another from the status (ADR-0016).
+      return ok({ kind: "cancelled", ledger });
+    }
+
+    // ── the gate ────────────────────────────────────────────────────────────────
+    // No model, no network, no money: the gate reads two local stores, so it holds
+    // no slot and it cannot overrun a budget that was already settled above.
+    const verified = await deps.steps.verify({
+      runId,
+      upstreamHash: synthesized.value.outputHash,
+      pass,
+      round: covered,
+    });
+    if (!verified.ok) {
+      return verified;
+    }
+
+    const gated = record(verified.value.degrade);
+    if (!gated.ok) {
+      return gated;
+    }
+
+    return ok({ kind: "judged", ledger, verdict: verified.value });
+  };
+
+  /** What the run gave up when its report stays thinner than the gate allows. */
+  const unrecovered = (atRound: number, why: string): Result<null, AppError> =>
+    degradeWith(
+      "unsupported_unrecovered",
+      atRound,
+      `${why}; the gate refused more than ${String(RECOVERY_REFUSAL_PERCENT)}% of what the draft asserted, so the report is thinner than the run's reading`,
+    );
+
+  /**
+   * One more read and one more answer, for a report the gate refused too much of.
+   *
+   * **At most once, and it is a loss-limiter rather than a retry** (ADR-0022): a
+   * second refusal is recorded as `unsupported_unrecovered` instead of buying a
+   * third round, because a loop that reads until the model cites correctly would
+   * spend the run's budget on the model's transcription.
+   *
+   * The round is opened only when the ledger can pay for it *and* for the answer
+   * behind it. A round bought with the report's money would leave the run with
+   * more evidence and nothing to say about it — the one thing the reserve exists
+   * to prevent (ADR-0013).
+   */
+  const recoverFrom = async (at: BudgetLedger): Promise<Result<Salvage, AppError>> => {
+    const round = state.rounds + 1;
+
+    if (state.rounds >= run.constraints.maxRounds) {
+      const noted = unrecovered(round, "the run has no round left to read again");
+
+      return noted.ok ? ok({ kind: "done", ledger: at, verdict: null }) : noted;
+    }
+
+    if (spendableOf(at) < estimates.round + reserveFor(estimates.synthesis)) {
+      const noted = unrecovered(round, "the budget cannot pay for another round and the answer behind it");
+
+      return noted.ok ? ok({ kind: "done", ledger: at, verdict: null }) : noted;
+    }
+
+    const read = await roundOf(round, at);
+    if (!read.ok) {
+      return read;
+    }
+
+    let ledger = read.value.ledger;
+    if (read.value.kind === "cancelled") {
+      return ok({ kind: "cancelled", ledger });
+    }
+
+    if (read.value.kind === "stopped") {
+      // The round's own degrade is already the budget's answer; the salvage failed
+      // for the same reason, and a report is still owed.
+      const noted = unrecovered(round, "the round the salvage needed did not fit the budget");
+
+      return noted.ok ? ok({ kind: "done", ledger, verdict: null }) : noted;
+    }
+
+    // Carved again for the second answer: the first reserve was released when the
+    // first draft settled, so this is the money the revision has to live in.
+    ledger = carveReserve(log.refold(ledger), estimates.synthesis);
+
+    const drafted = await draftAndJudge(2, ledger);
+    if (!drafted.ok) {
+      return drafted;
+    }
+
+    ledger = drafted.value.ledger;
+    if (drafted.value.kind === "cancelled") {
+      return ok({ kind: "cancelled", ledger });
+    }
+
+    if (drafted.value.kind === "no_draft") {
+      const noted = unrecovered(round, "the second draft was not written");
+
+      return noted.ok ? ok({ kind: "done", ledger, verdict: null }) : noted;
+    }
+
+    const revised = drafted.value.verdict;
+    if (revised.stats !== null && overRefused(revised.stats)) {
+      const noted = unrecovered(
+        round,
+        `the second judgement refused ${String(revised.stats.unsupportedTotal)} of ${String(
+          revised.stats.claimsTotal + revised.stats.unsupportedTotal,
+        )} claims`,
+      );
+      if (!noted.ok) {
+        return noted;
+      }
+    }
+
+    // A revision that published nothing is not a second opinion to publish: the
+    // report the run already has stands, and the log says the salvage failed.
+    return ok({ kind: "done", ledger, verdict: revised.hasReport ? revised : null });
+  };
+
+  for (let round = 1; round <= run.constraints.maxRounds; round += 1) {
+    // A cancel that landed during the step before this one ends the run here,
+    // before a round is opened: a cancelled run does not start new work.
+    if (aborted(signal)) {
+      return finish("cancelled", null);
+    }
+
+    const ran = await roundOf(round, ledger);
+    if (!ran.ok) {
+      return fail(ran);
+    }
+
+    ledger = ran.value.ledger;
+    queries = [...ran.value.queries];
+
+    if (ran.value.kind === "cancelled") {
+      return finish("cancelled", null);
+    }
+
+    if (ran.value.kind === "stopped") {
+      break;
+    }
+
+    read.push(...ran.value.evidence);
 
     // Budget first, then corroboration — the fixed order of ADR-0009/0013. A run
     // that cannot afford another round says so, and only then asks whether it
@@ -470,94 +725,50 @@ export async function runPipeline(
   }
 
   // ── the report ──────────────────────────────────────────────────────────────
-  ledger = log.refold(ledger);
-
-  // Whether the reserve can pay for a call is the ledger's question, not the
-  // step's: a step that decided it would be a second budget. A `stop` here is not
-  // a failure — it is the checklist draft ADR-0013 keeps for exactly this case.
-  const payForReport = decideBudget(ledger, { kind: "synthesize", costMicroUsd: estimates.synthesis });
-  if (!payForReport.ok) {
-    return fail(payForReport);
+  const first = await draftAndJudge(1, ledger);
+  if (!first.ok) {
+    return fail(first);
   }
 
-  const synthesized = await retrying(() =>
-    attempt(
-      () =>
-        deps.steps.synthesize({
-          runId,
-          round: Math.max(state.rounds, 1),
-          outline: plan.outline,
-          upstreamHash,
-          affordable: payForReport.value.kind === "proceed",
-          signal,
-        }),
-      true,
-    ),
-  );
-  if (!synthesized.ok) {
-    return fail(synthesized);
-  }
+  ledger = first.value.ledger;
 
-  const reported = record(synthesized.value.degrade);
-  if (!reported.ok) {
-    return reported;
-  }
-
-  // The reserve is an estimate (ADR-0013). Settling it against what the report
-  // actually cost is how an overrun becomes a recorded fact instead of a silently
-  // negative balance: the difference comes out of the spendable side, and the log
-  // says so.
-  const afterReport = log.refold(ledger);
-  const reportSpend = afterReport.spentMicroUsd - ledger.spentMicroUsd;
-  const reserved = ledger.reserveMicroUsd;
-  const settled = settleSynthesis(ledger, reportSpend);
-  ledger = settled.ledger;
-
-  if (settled.overrunMicroUsd > 0) {
-    const noted = degradeWith(
-      "budget_overrun",
-      Math.max(state.rounds, 1),
-      `the report cost ${String(settled.overrunMicroUsd)} micro dollars more than the ${String(reserved)} it had reserved`,
-    );
-    if (!noted.ok) {
-      return noted;
-    }
-  }
-
-  if (!synthesized.value.hasReport || synthesized.value.outputHash === null) {
-    // A draft that was not written is already a failed step in the log, and
-    // `outcomeOf` reads that: there is nothing to gate.
-    return aborted(signal) ? finish("cancelled", null) : finish(null, null);
-  }
-
-  if (aborted(signal)) {
-    // The operator asked the run to stop while the draft was being written. The
-    // draft is history now, and history is not judged on the operator's behalf:
-    // gating it would publish a report for a run the log calls cancelled, and
-    // every reader that asks the log "does this run have a report?" would then
-    // get one answer from the steps and another from the status (ADR-0016).
+  if (first.value.kind === "cancelled") {
     return finish("cancelled", null);
   }
 
-  // ── the gate ────────────────────────────────────────────────────────────────
-  // No model, no network, no money: the gate reads two local stores, so it holds
-  // no slot and it cannot overrun a budget that was already settled above.
-  const verified = await deps.steps.verify({ runId, upstreamHash: synthesized.value.outputHash });
-  if (!verified.ok) {
-    return fail(verified);
+  if (first.value.kind === "no_draft") {
+    return aborted(signal) ? finish("cancelled", null) : finish(null, null);
   }
 
-  const gated = record(verified.value.degrade);
-  if (!gated.ok) {
-    return gated;
+  let judged = first.value.verdict;
+
+  // ── the recovery ────────────────────────────────────────────────────────────
+  // A gate that refused more than 30% of the draft has published a report thinner
+  // than the run's own reading. One more round and one more judgement is the
+  // remedy, and a judgement with no numbers (a store that could not answer) is not
+  // a refusal rate at all — it is already a failure.
+  if (judged.stats !== null && overRefused(judged.stats)) {
+    const salvaged = await recoverFrom(ledger);
+    if (!salvaged.ok) {
+      return fail(salvaged);
+    }
+
+    ledger = salvaged.value.ledger;
+    if (salvaged.value.kind === "cancelled") {
+      return finish("cancelled", null);
+    }
+
+    if (salvaged.value.verdict !== null) {
+      judged = salvaged.value.verdict;
+    }
   }
 
-  if (!verified.value.hasReport) {
+  if (!judged.hasReport) {
     // The gate refused every claim: there is no deliverable. The code is the gate's
     // own — it decided why nothing survived, and a scheduler that renamed it would
     // be a second judge (ADR-0012). Written through `fail` so the terminal status is
     // in the log before the caller sees the code.
-    const { code, stepId } = verified.value;
+    const { code, stepId } = judged;
 
     return fail(
       err(

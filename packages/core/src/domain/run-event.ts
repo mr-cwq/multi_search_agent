@@ -152,6 +152,11 @@ export const DEGRADE_REASONS = [
   "no_budget_for_synthesis",
   /** The report cost more than its reserve; the difference is in the ledger (ADR-0013). */
   "budget_overrun",
+  /**
+   * The gate refused more than 30% of the draft and the run could not, or did not
+   * again, recover it: the report is thinner than the run's reading (ADR-0022).
+   */
+  "unsupported_unrecovered",
 ] as const;
 
 export type DegradeReason = (typeof DEGRADE_REASONS)[number];

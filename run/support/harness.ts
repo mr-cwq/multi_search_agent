@@ -13,10 +13,11 @@ import type { PipelineDeps, PipelineOutcome } from "../../packages/core/src/appl
 import { createSemaphore } from "../../packages/core/src/application/semaphore.js";
 import type { Semaphore } from "../../packages/core/src/application/semaphore.js";
 import { CONFIG_DEFAULTS } from "../../packages/core/src/contracts/config.js";
+import type { CorroborationRequirement } from "../../packages/core/src/domain/corroboration.js";
 import type { Result } from "../../packages/core/src/domain/result.js";
 import { err } from "../../packages/core/src/domain/result.js";
 import type { AppError } from "../../packages/core/src/domain/errors.js";
-import { publishedReportFrom } from "../../packages/core/src/domain/report.js";
+import { latestPublishedReport } from "../../packages/core/src/application/published-report.js";
 import type { Report } from "../../packages/core/src/domain/report.js";
 import type { LlmPort } from "../../packages/core/src/ports/llm.js";
 import type { RunEvent } from "../../packages/core/src/domain/run-event.js";
@@ -54,6 +55,13 @@ export interface HarnessOptions {
   readonly question?: string;
   readonly budgetUsd?: number;
   readonly maxRounds?: number;
+  /**
+   * How much reading counts as corroborated. The fixture world serves one page, so
+   * a case about what happens *after* the reading has to say how little reading it
+   * is willing to call enough — otherwise the loop is guaranteed to spend every
+   * round it is allowed and nothing downstream of it ever runs with a round left.
+   */
+  readonly corroboration?: CorroborationRequirement;
   /** Shares the process's model slots with another run, which is how the cap is a cap. */
   readonly slots?: Semaphore;
   /** Holds every model call open until released: the only way to see two calls overlap. */
@@ -193,6 +201,7 @@ export function createHarness(options: HarnessOptions): Harness {
     clock,
     steps: steps.value,
     llmSlots: slots,
+    ...(options.corroboration === undefined ? {} : { corroboration: options.corroboration }),
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   };
 
@@ -221,12 +230,8 @@ export function createHarness(options: HarnessOptions): Harness {
     start: () => runPipeline(runId, deps),
 
     report: () => {
-      const stored = outputs.get(runId, "support-gate");
-      if (!stored.ok) {
-        return null;
-      }
-
-      const published = publishedReportFrom(stored.value);
+      // The newest judgement: a run that recovered published a second time.
+      const published = latestPublishedReport(runs, outputs, runId);
 
       return published.ok ? published.value : null;
     },

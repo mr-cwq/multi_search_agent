@@ -11,9 +11,9 @@ import type { Step } from "../domain/run.js";
 import { currentPayload, STEP_OUTPUT_SCHEMA_VERSION } from "../domain/step-output.js";
 import {
   inputHashOf,
+  passStepIdOf,
   stepCreatedEventId,
   stepEndedEventId,
-  stepIdOf,
   stepRunningEventId,
 } from "../domain/step-key.js";
 import { judgeSupport } from "../domain/support-gate.js";
@@ -55,6 +55,15 @@ export interface VerifyStepInput {
   readonly runId: string;
   /** The digest of the draft this judgement is derived from: the synthesize artifact. */
   readonly upstreamHash: string;
+  /**
+   * Which pass at the report is being judged: 1 for the first draft, 2 for the
+   * revision a run writes after the first judgement refused too much. A second
+   * judgement is a second step (`support-gate-r4`), because a published report is
+   * not rejudged in place — the revision stands beside it.
+   */
+  readonly pass: number;
+  /** The round the pass covers, which is what the revision's step id names. */
+  readonly round: number;
 }
 
 export interface VerifyStepDeps {
@@ -194,7 +203,7 @@ export function runVerifyStep(
   input: VerifyStepInput,
   deps: VerifyStepDeps,
 ): Result<VerifyStepResult, AppError> {
-  const stepId = stepIdOf("support-gate", null);
+  const stepId = passStepIdOf("support-gate", input.round, input.pass);
   if (!stepId.ok) {
     return stepId;
   }

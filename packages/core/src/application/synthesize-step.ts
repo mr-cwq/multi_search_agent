@@ -13,9 +13,9 @@ import type { Step } from "../domain/run.js";
 import { STEP_OUTPUT_SCHEMA_VERSION } from "../domain/step-output.js";
 import {
   inputHashOf,
+  passStepIdOf,
   stepCreatedEventId,
   stepEndedEventId,
-  stepIdOf,
   stepRunningEventId,
 } from "../domain/step-key.js";
 import { newBoundaryNonce, wrapUntrusted } from "../domain/untrusted.js";
@@ -48,12 +48,26 @@ import type { SynthesizeCallResult } from "./pipeline-steps.js";
  *    model, no cost, and `run.degraded{no_budget_for_synthesis}`.
  * 3. **Nothing** — there is no evidence at all, and a report with nothing in it
  *    is a lie about what the run read. `E_NO_EVIDENCE`, and the run is `failed`.
+ *
+ * **The evidence is part of the identity.** A draft says what *these* passages
+ * support, so the digest of the passages is hashed into `inputHash` beside the
+ * plan and the round count (`evidenceDigestOf`). Without it a second body of
+ * evidence — a round read after the gate refused too much — would compute the
+ * identity of the first draft and be answered as "the report already exists"; with
+ * it, the revised draft is either a different step (`synthesize-r4`) or a conflict
+ * that says the input changed.
  */
 
 export interface SynthesizeStepInput {
   readonly runId: string;
   /** How many rounds ran: the report's metadata states it. */
   readonly round: number;
+  /**
+   * Which pass at the report this is: 1 for the first draft, 2 for the one a run
+   * writes after the gate refused too much of the first. Decided by the scheduler,
+   * which is the only thing that knows how the gate answered.
+   */
+  readonly pass: number;
   readonly outline: readonly string[];
   /** The digest of what this step was derived from — the plan's artifact. */
   readonly upstreamHash: string;
@@ -164,6 +178,7 @@ function evidenceOfRun(
 ): Result<readonly Evidence[], AppError> {
   const rounds = steps
     .filter((step) => step.kind === "retrieve" && step.status === "succeeded")
+    // Sorted by `createdAt` then id on purpose: a fake clock can tie, and `r10` < `r2` on id alone.
     .sort((left, right) => left.createdAt - right.createdAt || left.id.localeCompare(right.id));
 
   const collected: Evidence[] = [];
@@ -196,6 +211,21 @@ function evidenceOfRun(
   return ok(collected);
 }
 
+/**
+ * The digest of the passages a draft would be written from, in the order they were
+ * read.
+ *
+ * An evidence id is content-addressed (`ev_` plus the digest of the URL, the
+ * offset and the quote), so the ordered ids name the body of evidence exactly:
+ * two runs that read the same passages in the same order agree, and one extra page
+ * or a re-read page at a different offset is a different body. That is what the
+ * step's identity needs and all it needs — hashing the quotes again would be the
+ * same fact at a hundred times the size.
+ */
+function evidenceDigestOf(passages: readonly Evidence[], hash: (text: string) => string): string {
+  return hash(passages.map((passage) => passage.id).join("\n"));
+}
+
 interface Ending {
   readonly outcome: StepOutcome;
   readonly code: AppErrorCode | null;
@@ -212,9 +242,23 @@ export async function runSynthesizeStep(
   input: SynthesizeStepInput,
   deps: SynthesizeStepDeps,
 ): Promise<Result<SynthesizeCallResult, AppError>> {
-  const stepId = stepIdOf("synthesize", null);
+  const stepId = passStepIdOf("synthesize", input.round, input.pass);
   if (!stepId.ok) {
     return stepId;
+  }
+
+  const snapshot = deps.runs.getRun(input.runId);
+  if (!snapshot.ok) {
+    return snapshot;
+  }
+
+  // Read what the rounds kept *before* the identity, because it is part of it. A
+  // store that cannot produce a finished round's passages is refused here, before
+  // an attempt exists: the step has no input to be named after, and an attempt
+  // that could only fail would put a failure in the log that nobody caused.
+  const collected = evidenceOfRun(deps, input.runId, snapshot.value.steps);
+  if (!collected.ok) {
+    return collected;
   }
 
   const inputHash = inputHashOf(
@@ -222,19 +266,20 @@ export async function runSynthesizeStep(
       kind: "synthesize",
       round: null,
       upstreamHash: input.upstreamHash,
-      // The round count and whether a call was affordable are inputs: the same
-      // evidence reported after a different number of rounds is a different report.
-      params: { round: input.round, affordable: input.affordable, outline: input.outline },
+      // The round count, whether a call was affordable, and the evidence itself
+      // are inputs: the same plan reported over a different body of evidence is a
+      // different report, and that is the whole reason a revision has its own step.
+      params: {
+        round: input.round,
+        affordable: input.affordable,
+        outline: input.outline,
+        evidence: evidenceDigestOf(collected.value, deps.hash),
+      },
     },
     deps.hash,
   );
   if (!inputHash.ok) {
     return inputHash;
-  }
-
-  const snapshot = deps.runs.getRun(input.runId);
-  if (!snapshot.ok) {
-    return snapshot;
   }
 
   const existing = snapshot.value.steps.find((step) => step.id === stepId.value);
@@ -317,20 +362,6 @@ export async function runSynthesizeStep(
   });
   if (!running.ok) {
     return running;
-  }
-
-  // Sorted by `createdAt` then id on purpose: a fake clock can tie, and `r10` < `r2` on id alone.
-  const collected = evidenceOfRun(deps, input.runId, snapshot.value.steps);
-  if (!collected.ok) {
-    return end(deps, input, step, {
-      outcome: "failed",
-      code: collected.error.code,
-      detail: collected.error.message,
-      report: null,
-      outputHash: null,
-      degrade: null,
-      usage: null,
-    });
   }
 
   if (collected.value.length === 0) {

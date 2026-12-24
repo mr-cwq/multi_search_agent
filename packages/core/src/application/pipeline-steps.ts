@@ -1,4 +1,5 @@
 import type { AppError, AppErrorCode } from "../domain/errors.js";
+import type { ReportStats } from "../domain/claim.js";
 import type { StepOutcome, RunDegradedPayload } from "../domain/run-event.js";
 import type { Result } from "../domain/result.js";
 
@@ -64,6 +65,12 @@ export interface SynthesizeCallResult extends StepCall {
 export interface VerifyCallResult extends StepCall {
   /** Whether a report was published. `false` is what makes a run `failed`. */
   readonly hasReport: boolean;
+  /**
+   * What the gate counted, or `null` when it could not judge. The scheduler reads
+   * it to decide whether the report it just published is thinner than
+   * `RECOVERY_REFUSAL_PERCENT` allows, which is the only reason it would read again.
+   */
+  readonly stats: ReportStats | null;
 }
 
 export interface PlanCallInput {
@@ -86,6 +93,11 @@ export interface SynthesizeCallInput {
   readonly runId: string;
   /** How many rounds ran: the report's metadata says so (ADR-0013). */
   readonly round: number;
+  /**
+   * Which pass at the report this is: 1 for the first draft, 2 for the revision a
+   * run writes after the gate refused too much of the first (ADR-0022).
+   */
+  readonly pass: number;
   readonly outline: readonly string[];
   readonly upstreamHash: string;
   /**
@@ -107,6 +119,12 @@ export interface VerifyCallInput {
    * same bytes, not whichever draft happens to sit under `synthesize` later.
    */
   readonly upstreamHash: string;
+  /**
+   * Which pass at the report is being judged, and the round it covers: a revision
+   * is judged under its own step, so the first report is never rewritten.
+   */
+  readonly pass: number;
+  readonly round: number;
   // No signal: the other three steps spend a socket or a model call, so a cancel
   // has to be able to reach them. The gate reads two artifacts from local stores
   // and writes one, so there is nothing to interrupt — whether to ask at all is

@@ -17,6 +17,7 @@ import type {
 } from "../src/application/pipeline-steps.js";
 import { createSemaphore } from "../src/application/semaphore.js";
 import type { SemaphoreHandle } from "../src/application/semaphore.js";
+import type { ReportStats } from "../src/domain/claim.js";
 import { appError } from "../src/domain/errors.js";
 import type { AppError, AppErrorCode } from "../src/domain/errors.js";
 import { err, ok } from "../src/domain/result.js";
@@ -43,6 +44,12 @@ const QUESTION = "how does fts5 rank";
 const CONSTRAINT: RunConstraints = { maxRounds: 1, budgetUsd: 0.3 };
 const CHEAP: PipelineEstimates = { round: 1_000, query: 100, synthesis: 1_000 };
 
+/**
+ * One round satisfies corroboration, so the reading loop stops at round 1 and the
+ * only round left is the one a recovery may open.
+ */
+const ONE_ROUND: Partial<PipelineDeps> = { corroboration: { minEvidence: 1, minDocuments: 1 } };
+
 interface RunnerScript {
   plan?(call: number): Result<PlanCallResult, AppError>;
   retrieve?(round: number, call: number): Result<RetrieveCallResult, AppError>;
@@ -50,6 +57,8 @@ interface RunnerScript {
   verify?(call: number): Result<VerifyCallResult, AppError>;
   /** What the report's `step.ended` claims it cost, so an overrun can be settled. */
   readonly reportCostMicroUsd?: number;
+  /** What each round's `step.ended` claims it cost, so a ledger can run low. */
+  readonly roundCostMicroUsd?: number;
 }
 
 interface Harness {
@@ -203,6 +212,7 @@ function harness(
         attempt,
         answered.ok ? answered.value.code : answered.error.code,
         clock.now(),
+        script.roundCostMicroUsd,
       );
 
       return Promise.resolve(numbered(answered, attempt));
@@ -213,10 +223,11 @@ function harness(
       calls.push("synthesize");
       synthInputs.push({ ...input });
       const answered = script.synthesize?.(synthCalls) ?? ok(synthesized());
-      const attempt = attemptOf("synthesize");
+      const stepId = input.pass === 1 ? "synthesize" : `synthesize-r${String(input.round)}`;
+      const attempt = attemptOf(stepId);
       writeStep(
         runs,
-        "synthesize",
+        stepId,
         "synthesize",
         answered.ok ? answered.value.outcome : "failed",
         attempt,
@@ -233,10 +244,11 @@ function harness(
       calls.push("verify");
       verifyInputs.push({ ...input });
       const answered = script.verify?.(verifyCalls) ?? ok(verified());
-      const attempt = attemptOf("support-gate");
+      const stepId = input.pass === 1 ? "support-gate" : `support-gate-r${String(input.round)}`;
+      const attempt = attemptOf(stepId);
       writeStep(
         runs,
-        "support-gate",
+        stepId,
         "support-gate",
         answered.ok ? answered.value.outcome : "failed",
         attempt,
@@ -314,7 +326,18 @@ function verified(overrides: Partial<VerifyCallResult> = {}): VerifyCallResult {
     attempts: 1,
     degrade: NO_DEGRADE,
     hasReport: true,
+    stats: judged(4, 0),
     ...overrides,
+  };
+}
+
+/** What the gate counted: `kept` claims it stands behind, `refused` it dropped. */
+function judged(kept: number, refused: number): ReportStats {
+  return {
+    claimsTotal: kept,
+    unsupportedTotal: refused,
+    citationResolveRatio: 1,
+    byReason: { no_citation: refused, missing_evidence: 0, offset_mismatch: 0, source_gone: 0 },
   };
 }
 
@@ -328,6 +351,15 @@ function degradeReasons(runs: RunStore): DegradeReason[] {
 
   return events.value.flatMap((event) =>
     event.payload.type === "run.degraded" ? [event.payload.reason] : [],
+  );
+}
+
+function degradeDetails(runs: RunStore): string[] {
+  const events = runs.listEvents(RUN_ID);
+  assert.ok(events.ok);
+
+  return events.value.flatMap((event) =>
+    event.payload.type === "run.degraded" ? [event.payload.detail] : [],
   );
 }
 
@@ -838,6 +870,140 @@ describe("the pipeline", () => {
     assert.ok(outcome.ok);
     expect(outcome.value.status).toBe("cancelled");
     expect(statusOf(wired.runs)).toBe("cancelled");
+  });
+
+  it("reads one more round and answers again when the gate refused more than 30%", async () => {
+    const wired = harness(
+      {
+        // A third of the first draft did not survive; the revision's every claim does.
+        verify: (call) => ok(verified(call === 1 ? { stats: judged(2, 1) } : { stats: judged(4, 0) })),
+      },
+      { maxRounds: 3, budgetUsd: 1 },
+    );
+
+    const outcome = await runPipeline(RUN_ID, { ...wired.deps, ...ONE_ROUND, estimates: CHEAP });
+
+    assert.ok(outcome.ok);
+    expect(wired.calls).toEqual([
+      "plan",
+      "retrieve-r1",
+      "synthesize",
+      "verify",
+      "retrieve-r2",
+      "synthesize",
+      "verify",
+    ]);
+    // The revision covers both rounds, and says so in its input: the second draft is
+    // a different step, not a second attempt at the first one.
+    expect(wired.synthInputs.map((input) => [input.pass, input.round])).toEqual([
+      [1, 1],
+      [2, 2],
+    ]);
+    expect(wired.verifyInputs.map((input) => input.pass)).toEqual([1, 2]);
+    expect(outcome.value.rounds).toBe(2);
+    // The revision was clean, so nothing was given up.
+    expect(outcome.value.status).toBe("succeeded");
+    expect(degradeReasons(wired.runs)).toEqual([]);
+  });
+
+  it("recovers at most once: a second judgement still over 30% is not re-read", async () => {
+    const wired = harness(
+      { verify: () => ok(verified({ stats: judged(2, 1) })) },
+      { maxRounds: 5, budgetUsd: 1 },
+    );
+
+    const outcome = await runPipeline(RUN_ID, { ...wired.deps, ...ONE_ROUND, estimates: CHEAP });
+
+    assert.ok(outcome.ok);
+    expect(wired.calls.filter((call) => call === "retrieve-r2")).toHaveLength(1);
+    expect(wired.calls.filter((call) => call === "verify")).toHaveLength(2);
+    expect(degradeReasons(wired.runs)).toEqual(["unsupported_unrecovered"]);
+    // The report exists; the log says it is thinner than the run wanted.
+    expect(outcome.value.hasReport).toBe(true);
+    expect(outcome.value.status).toBe("degraded");
+  });
+
+  it("reports the thin report when no round is left to recover with", async () => {
+    // One round is the whole allowance, so a refusal has nowhere to be read again.
+    const wired = harness({ verify: () => ok(verified({ stats: judged(2, 1) })) });
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize", "verify"]);
+    expect(degradeReasons(wired.runs)).toEqual(["unsupported_unrecovered"]);
+    expect(outcome.value.status).toBe("degraded");
+
+    const notes = degradeDetails(wired.runs);
+    expect(notes[0]).toContain("30%");
+  });
+
+  it("does not spend a round it cannot also pay the second answer with", async () => {
+    const wired = harness(
+      // The round reads at nine tenths of the budget, so what is left cannot pay for
+      // another round and the report reserve behind it.
+      { roundCostMicroUsd: 990_000, verify: () => ok(verified({ stats: judged(2, 1) })) },
+      { maxRounds: 3, budgetUsd: 1 },
+    );
+
+    // One round fits the budget; a round plus a report reserve behind it does not.
+    const outcome = await runPipeline(RUN_ID, {
+      ...wired.deps,
+      ...ONE_ROUND,
+      estimates: { round: 900_000, query: 100, synthesis: 1_000 },
+    });
+
+    assert.ok(outcome.ok);
+    expect(wired.calls).toEqual(["plan", "retrieve-r1", "synthesize", "verify"]);
+    // Two notes, because both are true: the reading loop could not afford another
+    // round, and the salvage it would have needed is what that round costs.
+    expect(degradeReasons(wired.runs)).toEqual(["budget_no_new_round", "unsupported_unrecovered"]);
+    expect(outcome.value.status).toBe("degraded");
+  });
+
+  it("keeps the report it published when the revision is refused entirely", async () => {
+    const wired = harness(
+      {
+        verify: (call) =>
+          ok(
+            call === 1
+              ? verified({ stats: judged(2, 1) })
+              : verified({ outcome: "failed", code: "E_NO_SUPPORTED_CLAIM", hasReport: false, stats: judged(0, 3) }),
+          ),
+      },
+      { maxRounds: 3, budgetUsd: 1 },
+    );
+
+    const outcome = await runPipeline(RUN_ID, { ...wired.deps, ...ONE_ROUND, estimates: CHEAP });
+
+    // A revision that publishes nothing does not take the first report away: the run
+    // still has a deliverable, and the log says the salvage failed.
+    assert.ok(outcome.ok);
+    expect(outcome.value.hasReport).toBe(true);
+    expect(outcome.value.status).toBe("degraded");
+    expect(degradeReasons(wired.runs)).toEqual(["unsupported_unrecovered"]);
+  });
+
+  it("recovers a first draft the gate refused entirely, instead of failing on it", async () => {
+    const wired = harness(
+      {
+        verify: (call) =>
+          ok(
+            call === 1
+              ? verified({ outcome: "failed", code: "E_NO_SUPPORTED_CLAIM", hasReport: false, stats: judged(0, 3) })
+              : verified({ stats: judged(3, 0) }),
+          ),
+      },
+      { maxRounds: 3, budgetUsd: 1 },
+    );
+
+    const outcome = await runPipeline(RUN_ID, { ...wired.deps, ...ONE_ROUND, estimates: CHEAP });
+
+    // Nothing survived the first judgement, so there is no report to publish — but
+    // 100% refused is the case the recovery exists for, and the run tries once.
+    assert.ok(outcome.ok);
+    expect(outcome.value.hasReport).toBe(true);
+    expect(wired.calls.filter((call) => call === "verify")).toHaveLength(2);
   });
 
   it("leaves a finished run alone instead of rewriting its outcome", async () => {

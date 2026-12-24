@@ -369,6 +369,10 @@ export async function runRetrieveStep(
     outputHash: stored.value.outputHash,
     detail: null,
     ...counts,
+    // The passages go back to the scheduler, which is the only caller that asks
+    // whether the reading is corroborated yet: an outcome without them would make
+    // every round look like it read nothing.
+    evidence: [...retrieval.evidence],
   });
 }
 

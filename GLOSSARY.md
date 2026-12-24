@@ -166,6 +166,18 @@ _Avoid_: Hallucination, Unverified claim, Low-confidence claim
 报告发布前的硬性检查，判定每条 Claim 是否被 Evidence 支撑，并剔除 Unsupported Claim。
 _Avoid_: Filter, Validator, Fact-check
 
+**Refusal Rate**:
+一次判定里被剔除的 Claim 占全部断言（保留的加剔除的）的比例。它是「这份报告比这次阅读薄」的度量，不是质量分：0 剔除与全剔除都是可判定的结果。
+_Avoid_: Rejection rate, Error rate, Accuracy
+
+**Recovery Round**:
+Refusal Rate 超过 30% 后那次追加的检索与新草稿，**至多一次**。它买的是新证据而不是第二次抽样：第二份草稿的身份里含证据摘要，因此是另一个 Step（`synthesize-r{n}`），与第一份并列而不是覆盖（ADR-0022）。
+_Avoid_: Retry, Second attempt, Repair loop
+
+**Published Report**:
+读者拿到的那份报告：最新一次**成功**的判定所出版的产物。Run 回补过就有两次判定，`support-gate` 是第一份、`support-gate-r{n}` 是修订，读面因此按「最新成功」取，而不是按固定 Step 名取。
+_Avoid_: Final report, Output, Result
+
 ## 交付与约束
 
 **Budget**:

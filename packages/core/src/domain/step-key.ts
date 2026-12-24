@@ -79,6 +79,27 @@ export function inputHashOf(parts: StepInputParts, hash: (text: string) => strin
   return ok(hash(encoded.value));
 }
 
+/**
+ * The id of one pass at a product that a run may write twice.
+ *
+ * The first pass keeps the plain step id (`synthesize`, `support-gate`), so a run
+ * that never had to look twice has the log it always had. A revision is named
+ * after the round it covers (`synthesize-r4`), which is the fact that changed:
+ * the second draft is a different body of evidence, not a second attempt at the
+ * first one — an attempt is what `step.retried` names, and this is not that.
+ */
+export function passStepIdOf(kind: StepKind, round: number, pass: number): Result<string, AppError> {
+  if (!Number.isInteger(pass) || pass < 1) {
+    return err(
+      appError("E_INPUT_INVALID_VALUE", `a pass is a whole number from 1, got ${String(pass)}`, {
+        pass: String(pass),
+      }),
+    );
+  }
+
+  return stepIdOf(kind, pass === 1 ? null : round);
+}
+
 /** Deterministic event ids: replaying a step must not append a second copy of its facts. */
 export function stepCreatedEventId(runId: string, stepId: string): string {
   return `${runId}:${stepId}:created`;

@@ -109,3 +109,4 @@ export * from "./domain/support-gate.js";
 export * from "./contracts/report.js";
 export * from "./application/synthesize-step.js";
 export * from "./application/verify-step.js";
+export * from "./application/published-report.js";

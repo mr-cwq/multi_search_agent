@@ -9,6 +9,7 @@ import type { SynthesizeStepDeps } from "../src/application/synthesize-step.js";
 import type { AppError } from "../src/domain/errors.js";
 import { appError } from "../src/domain/errors.js";
 import type { Evidence } from "../src/domain/evidence.js";
+import type { Clock } from "../src/ports/clock.js";
 import { pricingOf } from "../src/domain/pricing.js";
 import { err, ok } from "../src/domain/result.js";
 import type { Result } from "../src/domain/result.js";
@@ -59,6 +60,65 @@ interface Harness {
   readonly outputs: ReturnType<typeof createMemoryStepOutputStore>;
 }
 
+/** One finished round, written the way `runRetrieveStep` writes it. */
+function writeRound(
+  store: ReturnType<typeof createMemoryRunStore>,
+  outputs: ReturnType<typeof createMemoryStepOutputStore>,
+  clock: Clock,
+  stepId: string,
+  evidence: readonly Evidence[],
+): void {
+  assert.ok(
+    store.appendEvent(RUN_ID, {
+      eventId: `${RUN_ID}:${stepId}:created`,
+      at: clock.now(),
+      payload: {
+        type: "step.created",
+        step: {
+          id: stepId,
+          runId: RUN_ID,
+          kind: "retrieve",
+          inputHash: "h(round)",
+          status: "pending",
+          attempts: 1,
+          createdAt: clock.now(),
+        },
+      },
+    }).ok,
+  );
+  const stored = outputs.put({
+    runId: RUN_ID,
+    stepId,
+    kind: "retrieve",
+    inputHash: "h(round)",
+    schemaVersion: STEP_OUTPUT_SCHEMA_VERSION,
+    payload: { question: QUESTION, queries: ["q"], documents: [], evidence, skips: [], fetches: {} },
+    createdAt: clock.now(),
+  });
+  assert.ok(stored.ok);
+  // A step may not jump from pending to a terminal state.
+  assert.ok(
+    store.appendEvent(RUN_ID, {
+      eventId: `${RUN_ID}:${stepId}:running:1`,
+      at: clock.now(),
+      payload: { type: "step.status", stepId, status: "running", attempts: 1 },
+    }).ok,
+  );
+  assert.ok(
+    store.appendEvent(RUN_ID, {
+      eventId: `${RUN_ID}:${stepId}:ended:1`,
+      at: clock.now(),
+      payload: {
+        type: "step.ended",
+        stepId,
+        outcome: "succeeded",
+        attempts: 1,
+        outputHash: stored.value.outputHash,
+      },
+    }).ok,
+  );
+}
+
 /** A run whose finished rounds already left their passages in the side table. */
 function harness(
   llm: LlmPort,
@@ -78,57 +138,7 @@ function harness(
   const evidence = options.evidence ?? EVIDENCE;
   const clock = createFakeClock();
 
-  // One round, written the way `runRetrieveStep` writes it: created, running,
-  // artifact, then `step.ended` with the artifact's digest.
-  assert.ok(
-    store.appendEvent(RUN_ID, {
-      eventId: `${RUN_ID}:retrieve:r1:created`,
-      at: clock.now(),
-      payload: {
-        type: "step.created",
-        step: {
-          id: "retrieve:r1",
-          runId: RUN_ID,
-          kind: "retrieve",
-          inputHash: "h(round)",
-          status: "pending",
-          attempts: 1,
-          createdAt: clock.now(),
-        },
-      },
-    }).ok,
-  );
-  const stored = outputs.put({
-    runId: RUN_ID,
-    stepId: "retrieve:r1",
-    kind: "retrieve",
-    inputHash: "h(round)",
-    schemaVersion: STEP_OUTPUT_SCHEMA_VERSION,
-    payload: { question: QUESTION, queries: ["q"], documents: [], evidence, skips: [], fetches: {} },
-    createdAt: clock.now(),
-  });
-  assert.ok(stored.ok);
-  // A step may not jump from pending to a terminal state.
-  assert.ok(
-    store.appendEvent(RUN_ID, {
-      eventId: `${RUN_ID}:retrieve:r1:running:1`,
-      at: clock.now(),
-      payload: { type: "step.status", stepId: "retrieve:r1", status: "running", attempts: 1 },
-    }).ok,
-  );
-  assert.ok(
-    store.appendEvent(RUN_ID, {
-      eventId: `${RUN_ID}:retrieve:r1:ended:1`,
-      at: clock.now(),
-      payload: {
-        type: "step.ended",
-        stepId: "retrieve:r1",
-        outcome: "succeeded",
-        attempts: 1,
-        outputHash: stored.value.outputHash,
-      },
-    }).ok,
-  );
+  writeRound(store, outputs, clock, "retrieve:r1", evidence);
 
   const pricing = pricingOf();
   assert.ok(pricing.ok);
@@ -179,6 +189,7 @@ const GOOD_REPORT = JSON.stringify({
 const INPUT = {
   runId: RUN_ID,
   round: 1,
+  pass: 1,
   outline: ["What fts5 is", "How it ranks"],
   upstreamHash: "h(plan)",
   affordable: true,
@@ -382,5 +393,49 @@ describe("the synthesize step", () => {
     assert.ok(!again.ok);
     expect(again.error.code).toBe("E_STORE_CONFLICT");
     expect(llm.calls).toBe(1);
+  });
+
+  it("does not mistake a second body of evidence for a replay of the first", async () => {
+    const llm = llmAnswering([ok({ text: GOOD_REPORT, tokens: TOKENS })]);
+    const { deps, outputs, store } = harness(llm);
+
+    assert.ok((await runSynthesizeStep(INPUT, deps)).ok);
+    // A round the first draft never saw, with a page the first round did not read.
+    writeRound(store, outputs, deps.clock, "retrieve:r2", [passage("c", 5, "a second page, read later")]);
+
+    // Same plan, same round count, same outline: the only difference is what the
+    // step would be reading, and that is what makes it a different step.
+    const again = await runSynthesizeStep(INPUT, deps);
+
+    assert.ok(!again.ok);
+    expect(again.error.code).toBe("E_STORE_CONFLICT");
+    expect(again.error.details?.["reason"]).toBe("step_input_changed");
+    // Refused before the model was called: the report the log holds is not rewritten.
+    expect(llm.calls).toBe(1);
+  });
+
+  it("writes a second pass beside the first, named after the round it covers", async () => {
+    const llm = llmAnswering([ok({ text: GOOD_REPORT, tokens: TOKENS })]);
+    const { deps, outputs, store } = harness(llm);
+
+    assert.ok((await runSynthesizeStep(INPUT, deps)).ok);
+    writeRound(store, outputs, deps.clock, "retrieve:r2", [passage("c", 5, "a second page, read later")]);
+    const second = await runSynthesizeStep({ ...INPUT, round: 2, pass: 2 }, deps);
+
+    assert.ok(second.ok);
+    expect(second.value.stepId).toBe("synthesize-r2");
+    expect(second.value.hasReport).toBe(true);
+    expect(llm.calls).toBe(2);
+
+    // Both drafts are in the table and both are in the log: a revision is a new
+    // step, not an overwrite of the one the gate refused too much of.
+    expect(outputs.get(RUN_ID, "synthesize").ok).toBe(true);
+    expect(outputs.get(RUN_ID, "synthesize-r2").ok).toBe(true);
+    const snapshot = store.getRun(RUN_ID);
+    assert.ok(snapshot.ok);
+    expect(snapshot.value.steps.filter((step) => step.kind === "synthesize").map((step) => step.id)).toEqual([
+      "synthesize",
+      "synthesize-r2",
+    ]);
   });
 });

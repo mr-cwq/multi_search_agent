@@ -111,6 +111,33 @@ export interface ReportStats {
   readonly byReason: Readonly<Record<UnsupportedReason, number>>;
 }
 
+/**
+ * How much of a draft the gate may refuse before the run has to answer again.
+ *
+ * A report is the run's product and its length is the reader's evidence that the
+ * run read something; 30% refused is the point where the product has quietly
+ * become a different, thinner thing than the reading behind it (ADR-0022). The
+ * number is a percentage rather than a ratio so the comparison below stays in
+ * integers: a float here would make `0.3` a question about representation.
+ */
+export const RECOVERY_REFUSAL_PERCENT = 30;
+
+/**
+ * Whether this judgement refused more than {@link RECOVERY_REFUSAL_PERCENT} of
+ * what the draft asserted.
+ *
+ * The denominator is the whole draft — kept plus refused — not the kept claims:
+ * "a third of what the model wrote did not survive" is the fact that matters, and
+ * dividing by what survived would call a report of one claim out of one hundred a
+ * healthy 100%. A draft that asserted nothing is not over anything: there is no
+ * ratio to be over, and its emptiness is `E_NO_SUPPORTED_CLAIM`'s question.
+ */
+export function overRefused(stats: ReportStats): boolean {
+  const asserted = stats.claimsTotal + stats.unsupportedTotal;
+
+  return asserted > 0 && stats.unsupportedTotal * 100 > RECOVERY_REFUSAL_PERCENT * asserted;
+}
+
 /** `c1`, `c2`, … — the claim's name in reading order, never reused within a report. */
 export function claimIdOf(ordinal: number): string {
   return `c${String(ordinal)}`;

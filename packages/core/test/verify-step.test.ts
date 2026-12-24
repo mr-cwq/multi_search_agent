@@ -192,6 +192,18 @@ function claim(text: string, cites: readonly number[]): ClaimDraft {
   return { text, cites };
 }
 
+/**
+ * What the scheduler asks the gate: which draft, and which pass at the report.
+ * Most cases judge the first pass, so they name only the digest.
+ */
+function asked(
+  upstreamHash: string,
+  pass = 1,
+  round = 1,
+): { runId: string; upstreamHash: string; pass: number; round: number } {
+  return { runId: RUN_ID, upstreamHash, pass, round };
+}
+
 function payloadOf(store: ReturnType<typeof createMemoryRunStore>, stepId: string): RunEventPayload | null {
   const events = store.listEvents(RUN_ID);
   assert.ok(events.ok);
@@ -214,7 +226,7 @@ describe("the support-gate step", () => {
       { title: "Trigrams", claims: [claim("Trigrams index substrings.", [9])] },
     ]);
 
-    const result = runVerifyStep({ runId: RUN_ID, upstreamHash }, deps);
+    const result = runVerifyStep(asked(upstreamHash), deps);
 
     assert.ok(result.ok);
     expect(result.value.outcome).toBe("succeeded");
@@ -258,7 +270,7 @@ describe("the support-gate step", () => {
       { title: "Nothing", claims: [claim("Bare.", []), claim("Also bare.", [])] },
     ]);
 
-    const result = runVerifyStep({ runId: RUN_ID, upstreamHash }, deps);
+    const result = runVerifyStep(asked(upstreamHash), deps);
 
     assert.ok(result.ok);
     expect(result.value.outcome).toBe("failed");
@@ -278,7 +290,7 @@ describe("the support-gate step", () => {
       { title: "Ranking", claims: [claim("bm25 ranks rows.", [1])] },
     ]);
 
-    const first = runVerifyStep({ runId: RUN_ID, upstreamHash }, deps);
+    const first = runVerifyStep(asked(upstreamHash), deps);
     assert.ok(first.ok);
 
     const before = store.listEvents(RUN_ID);
@@ -286,7 +298,7 @@ describe("the support-gate step", () => {
     const storedFirst = outputs.get(RUN_ID, "support-gate");
     assert.ok(storedFirst.ok);
 
-    const second = runVerifyStep({ runId: RUN_ID, upstreamHash }, deps);
+    const second = runVerifyStep(asked(upstreamHash), deps);
     assert.ok(second.ok);
     expect(second.value.outcome).toBe("succeeded");
     expect(second.value.stepId).toBe(first.value.stepId);
@@ -306,13 +318,13 @@ describe("the support-gate step", () => {
       { title: "Ranking", claims: [claim("bm25 ranks rows.", [1])] },
     ]);
 
-    const first = runVerifyStep({ runId: RUN_ID, upstreamHash }, { ...deps, gateVersion: 1 });
+    const first = runVerifyStep(asked(upstreamHash), { ...deps, gateVersion: 1 });
     assert.ok(first.ok);
 
     const before = outputs.get(RUN_ID, "support-gate");
     assert.ok(before.ok);
 
-    const second = runVerifyStep({ runId: RUN_ID, upstreamHash }, { ...deps, gateVersion: 2 });
+    const second = runVerifyStep(asked(upstreamHash), { ...deps, gateVersion: 2 });
     assert.equal(second.ok, false);
     if (!second.ok) {
       expect(second.error.code).toBe("E_STORE_CONFLICT");
@@ -327,10 +339,35 @@ describe("the support-gate step", () => {
     expect(kept?.metadata.gateVersion).toBe(1);
   });
 
+  it("judges a revision under its own step, beside the report it already published", () => {
+    const { deps, outputs, upstreamHash } = harness([
+      { title: "Ranking", claims: [claim("bm25 ranks rows.", [1])] },
+    ]);
+
+    const first = runVerifyStep(asked(upstreamHash), deps);
+    assert.ok(first.ok);
+    expect(first.value.stepId).toBe("support-gate");
+
+    // A second draft, written after a second round: the gate is asked again, and the
+    // judgement is named after the round it covers.
+    const second = runVerifyStep(asked("h(revision)", 2, 2), deps);
+
+    assert.ok(second.ok);
+    expect(second.value.stepId).toBe("support-gate-r2");
+    expect(second.value.hasReport).toBe(true);
+
+    // Both reports are facts in the table: a revision is a new judgement, not a
+    // rewrite of the one the run already published.
+    const kept = outputs.get(RUN_ID, "support-gate");
+    const revised = outputs.get(RUN_ID, "support-gate-r2");
+    assert.ok(kept.ok && revised.ok);
+    expect(revised.value.outputHash).not.toBe(kept.value.outputHash);
+  });
+
   it("refuses to judge when the draft it was told to judge is not there", () => {
     const { deps, upstreamHash } = harness([], { draft: false });
 
-    const result = runVerifyStep({ runId: RUN_ID, upstreamHash }, deps);
+    const result = runVerifyStep(asked(upstreamHash), deps);
 
     // A step that cannot do its work ends `failed` rather than throwing: the run's
     // verdict belongs to the log, not to the caller (ADR-0012).
@@ -344,7 +381,7 @@ describe("the support-gate step", () => {
       schemaVersion: STEP_OUTPUT_SCHEMA_VERSION + 1,
     });
 
-    const result = runVerifyStep({ runId: RUN_ID, upstreamHash }, deps);
+    const result = runVerifyStep(asked(upstreamHash), deps);
 
     assert.ok(result.ok);
     expect(result.value.outcome).toBe("failed");
@@ -363,7 +400,7 @@ describe("the support-gate step", () => {
       get: (): Result<StepOutput, AppError> => err(appError("E_STORE_SCHEMA_TOO_NEW", "row is schema 3")),
     };
 
-    const result = runVerifyStep({ runId: RUN_ID, upstreamHash }, { ...deps, outputs: refusing });
+    const result = runVerifyStep(asked(upstreamHash), { ...deps, outputs: refusing });
 
     assert.ok(result.ok);
     expect(result.value.outcome).toBe("failed");
@@ -379,7 +416,7 @@ describe("the support-gate step", () => {
       getEvidence: (): Result<Evidence, AppError> => err(appError("E_STORE_BUSY", "the evidence table is locked")),
     };
 
-    const result = runVerifyStep({ runId: RUN_ID, upstreamHash }, { ...deps, evidence: broken });
+    const result = runVerifyStep(asked(upstreamHash), { ...deps, evidence: broken });
 
     assert.ok(result.ok);
     expect(result.value.outcome).toBe("failed");
@@ -394,7 +431,7 @@ describe("the published report reader", () => {
     const { deps, outputs, upstreamHash } = harness([
       { title: "Ranking", claims: [claim("bm25 ranks rows.", [1])] },
     ]);
-    runVerifyStep({ runId: RUN_ID, upstreamHash }, deps);
+    runVerifyStep(asked(upstreamHash), deps);
 
     const draft = outputs.get(RUN_ID, "synthesize");
     assert.ok(draft.ok);

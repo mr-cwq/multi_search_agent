@@ -101,6 +101,7 @@ export function createPipelineSteps(wiring: PipelineStepsWiring): Result<Pipelin
         {
           runId: input.runId,
           round: input.round,
+          pass: input.pass,
           outline: input.outline,
           upstreamHash: input.upstreamHash,
           affordable: input.affordable,
@@ -135,7 +136,12 @@ export function createPipelineSteps(wiring: PipelineStepsWiring): Result<Pipelin
     verify: (input) =>
       Promise.resolve(
         runVerifyStep(
-          { runId: input.runId, upstreamHash: input.upstreamHash },
+          {
+            runId: input.runId,
+            upstreamHash: input.upstreamHash,
+            pass: input.pass,
+            round: input.round,
+          },
           {
             runs: wiring.runs,
             outputs: wiring.outputs,
@@ -153,6 +159,7 @@ export function createPipelineSteps(wiring: PipelineStepsWiring): Result<Pipelin
               attempts: ran.value.attempts,
               degrade: ran.value.degrade,
               hasReport: ran.value.hasReport,
+              stats: ran.value.stats,
             })
           : ran,
       ),

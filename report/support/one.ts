@@ -12,8 +12,8 @@ import {
   createRun,
   createScriptedLlmPort,
   createSemaphore,
+  latestPublishedReport,
   openCassetteStore,
-  publishedReportFrom,
   runPipeline,
   usageOf,
 } from "@msa/core";
@@ -294,16 +294,16 @@ export async function runOne(spec: QuestionSpec, root = repoRoot()): Promise<Run
 
   const listed = runs.listEvents(spec.id);
   const events = listed.ok ? listed.value : [];
-  // The gate's artifact, not the draft: what the suite judges is what a reader is
-  // handed, and a draft is only what the model said (ADR-0021).
-  const stored = outputs.get(spec.id, "support-gate");
-  const published = stored.ok ? publishedReportFrom(stored.value) : null;
-  const report = published === null || !published.ok ? null : published.value;
-  if (published !== null && !published.ok) {
+  // The gate's newest artifact, not the draft: what the suite judges is what a
+  // reader is handed, and a draft is only what the model said (ADR-0021). A run that
+  // recovered from a refusal published twice, and the revision is the report.
+  const published = latestPublishedReport(runs, outputs, spec.id);
+  if (!published.ok) {
     // A run whose report this build cannot read is not a run without a report; the
     // suite has to fail on the version rather than on everything a null implies.
     throw new Error(`${spec.id}: the published report is unreadable: ${published.error.code}`);
   }
+  const report = published.value;
   const total: Usage = usageOf(events);
 
   return {
