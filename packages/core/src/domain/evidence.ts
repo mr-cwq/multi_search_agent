@@ -76,15 +76,3 @@ export interface StoredPage {
   /** True when an already-stored URL came back with different text; the first text won. */
   readonly textDiffers: boolean;
 }
-
-export interface Claim {
-  readonly id: string;
-  readonly text: string;
-}
-
-/** The edge Claim → Evidence. A Claim with no incoming Citation is unsupported. */
-export interface Citation {
-  readonly id: string;
-  readonly claimId: string;
-  readonly evidenceId: string;
-}

@@ -101,27 +101,23 @@ export function planAnswer(
   });
 }
 
-/** A report the contract accepts: one section, one citation copied from the evidence block. */
-export function reportAnswer(citation: string): string {
+/**
+ * A report the contract accepts: one section, one claim resting on the first line
+ * of the evidence block.
+ *
+ * The line is `1`, not a URL: a claim cites block lines now, and the first passage
+ * of the first page the run read is always the block's first line.
+ */
+export function reportAnswer(): string {
   return JSON.stringify({
     title: "How FTS5 ranks",
     sections: [
       {
         title: "How the rank is computed",
-        body: `FTS5 ranks by bm25 and a column weight changes which match dominates [${citation}].`,
+        claims: [{ text: "FTS5 ranks by bm25 and a column weight changes which match dominates.", cites: [1] }],
       },
     ],
   });
-}
-
-/**
- * The citation a page with this host produces before the run starts: the first
- * passage of the first page begins at offset 0, and a passage's identity is
- * `url#offset`. Written here rather than read back, so a case that asserts the
- * report cites the passage fails when the identity changes.
- */
-export function citationFor(host: string, page = 0, offset = 0): string {
-  return `https://${host}/doc/${String(page)}#${String(offset)}`;
 }
 
 export function createHarness(options: HarnessOptions): Harness {

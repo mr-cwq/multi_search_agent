@@ -51,28 +51,31 @@ export function planAnswerFor(spec: QuestionSpec): RecordedTurn {
 }
 
 /**
- * The report, citing passages the recording says are on the page.
+ * The report, citing lines of the block the run builds.
  *
- * One citation per document, up to three: `selectForReport` keeps every document
- * that offered a passage, so a citation drawn this way is inside the block the
- * model was shown — if the report cannot find it, the report or the selection is
- * wrong, and the case says so.
+ * A script is written before the run, so it cannot know an evidence id — those are
+ * derived from the passage at retrieval time. It *can* name block lines, which is
+ * exactly what the prompt asks a model for: lines one to three are the first three
+ * passages the run was shown, and the corroboration floor (eight passages) is why
+ * they always exist. The suite then turns those lines back into `url#offset`
+ * through the draft's own manifest, so a report that cites a page the run never
+ * read still fails instead of grading its own homework.
  */
-export function reportAnswerFor(spec: QuestionSpec, citations: readonly string[]): RecordedTurn {
-  const first = citations[0] ?? "";
-  const all = citations.join(", ");
-
+export function reportAnswerFor(spec: QuestionSpec): RecordedTurn {
   return {
     text: JSON.stringify({
       title: `Draft: ${spec.question}`,
       sections: [
         {
           title: "What the recording holds",
-          body: `The recorded pages still open where they opened: ${all}.`,
+          claims: [
+            { text: "The recorded pages still say what the cassette holds.", cites: [1, 2] },
+            { text: "Each passage still sits where the recording put it.", cites: [3] },
+          ],
         },
         {
           title: "What it means",
-          body: `Nothing the recording quoted has moved since it was made ${first}.`,
+          claims: [{ text: "Nothing the recording quoted has moved since it was made.", cites: [1] }],
         },
       ],
     }),

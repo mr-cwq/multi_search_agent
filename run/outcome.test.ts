@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { exitCodeOfStatus } from "../packages/core/src/domain/outcome.js";
 
-import { citationFor, createHarness, planAnswer, reportAnswer, startedOk } from "./support/harness.js";
+import { createHarness, planAnswer, reportAnswer, startedOk } from "./support/harness.js";
 import type { Harness, ScriptTurn } from "./support/harness.js";
 import { createOfflineWorld } from "./support/offline.js";
 
@@ -33,7 +33,7 @@ function harnessFor(script: readonly ScriptTurn[], budgetUsd?: number): Harness 
 
 describe("what a run can become", () => {
   it("succeeds when a plan, a round and a report all land", async () => {
-    const harness = harnessFor([turn(planAnswer()), turn(reportAnswer(citationFor(HOST)))]);
+    const harness = harnessFor([turn(planAnswer()), turn(reportAnswer())]);
 
     const outcome = await startedOk(harness);
 
@@ -47,7 +47,7 @@ describe("what a run can become", () => {
     const harness = harnessFor([
       turn(NOT_A_PLAN),
       turn(NOT_A_PLAN),
-      turn(reportAnswer(citationFor(HOST))),
+      turn(reportAnswer()),
     ]);
 
     const outcome = await startedOk(harness);
@@ -63,7 +63,7 @@ describe("what a run can become", () => {
     const harness = createHarness({
       world,
       maxRounds: 1,
-      script: [turn(planAnswer()), turn(reportAnswer(citationFor(HOST)))],
+      script: [turn(planAnswer()), turn(reportAnswer())],
     });
 
     const outcome = await startedOk(harness);
@@ -86,7 +86,7 @@ describe("what a run can become", () => {
       world,
       maxRounds: 1,
       signal: controller.signal,
-      script: [turn(planAnswer()), turn(reportAnswer(citationFor(HOST)))],
+      script: [turn(planAnswer()), turn(reportAnswer())],
     });
 
     const outcome = await startedOk(harness);

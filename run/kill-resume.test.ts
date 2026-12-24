@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { openSqliteRunStore } from "../packages/core/src/adapters/sqlite/run-store.js";
 
-import { citationFor, planAnswer, reportAnswer } from "./support/harness.js";
+import { planAnswer, reportAnswer } from "./support/harness.js";
 import { endedSteps, retriedEvents } from "./support/log.js";
 import { PAGE_SENTENCE } from "./support/offline.js";
 
@@ -119,7 +119,7 @@ describe("a run whose process was killed", () => {
       `${JSON.stringify(
         [
           { text: planAnswer(), usage: { inputTokens: 120, outputTokens: 40 } },
-          { text: reportAnswer(citationFor(HOST)), usage: { inputTokens: 120, outputTokens: 40 } },
+          { text: reportAnswer(), usage: { inputTokens: 120, outputTokens: 40 } },
         ],
         null,
         2,

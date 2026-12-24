@@ -5,6 +5,8 @@ import { performance } from "node:perf_hooks";
 
 import {
   CONFIG_DEFAULTS,
+  claimDraftOf,
+  citationOf,
   createMemoryRunStore,
   createMemoryStepOutputStore,
   createPipelineSteps,
@@ -16,11 +18,13 @@ import {
   usageOf,
 } from "@msa/core";
 import type {
-  DraftReport,
+  ClaimDraftReport,
+  Evidence,
   LlmPort,
   PipelineOutcome,
   RetrieveDeps,
   RunEvent,
+  StepOutputStore,
   Usage,
 } from "@msa/core";
 
@@ -73,10 +77,10 @@ export interface Sample {
   readonly microUsd: number;
   /** The same money, split by which step spent it: the plan's call and the report's. */
   readonly spentBy: { readonly plan: number; readonly retrieve: number; readonly synthesize: number };
-  /** Recorded passages the report could cite, and how many citations it actually carries. */
+  /** Recorded passages the report could cite, and how many it actually cites. */
   readonly recordable: number;
   readonly citations: number;
-  readonly report: DraftReport | null;
+  readonly report: ClaimDraftReport | null;
   readonly modelCalls: number;
   readonly pages: number;
   /** Model answers the run refused for their shape: must stay zero (ADR-0007). */
@@ -85,20 +89,88 @@ export interface Sample {
   readonly wallMs: number;
 }
 
-function draftOf(payload: unknown): DraftReport | null {
-  if (typeof payload !== "object" || payload === null) {
-    return null;
+/**
+ * Which `url#offset` each evidence id names, read off the round artifacts.
+ *
+ * A draft cites block **lines**, not ids, so turning its citations back into
+ * passages takes two steps: the line into the manifest, the manifest entry into
+ * the passage. Both come from what the run stored, so the identity compared below
+ * is the run's own claim about what it read — which is the thing that has to match
+ * the recording.
+ */
+function identitiesOf(
+  outputs: StepOutputStore,
+  runId: string,
+  events: readonly RunEvent[],
+): Map<string, string> {
+  const byId = new Map<string, string>();
+
+  for (const event of events) {
+    if (event.payload.type !== "step.created" || event.payload.step.kind !== "retrieve") {
+      continue;
+    }
+
+    const stored = outputs.get(runId, event.payload.step.id);
+    if (!stored.ok) {
+      continue;
+    }
+
+    const evidence = (stored.value.payload as { evidence?: unknown }).evidence;
+    if (!Array.isArray(evidence)) {
+      continue;
+    }
+
+    for (const passage of evidence as Evidence[]) {
+      byId.set(passage.id, citationOf(passage));
+    }
   }
 
-  const candidate = payload as { title?: unknown; sections?: unknown; metadata?: unknown };
-
-  return typeof candidate.title === "string" && Array.isArray(candidate.sections) && candidate.metadata !== undefined
-    ? (candidate as unknown as DraftReport)
-    : null;
+  return byId;
 }
 
-function citationsIn(body: string, citations: readonly string[]): number {
-  return citations.filter((citation) => body.includes(citation)).length;
+/** How many distinct recorded passages the draft actually cites, through its manifest. */
+function citationsIn(draft: ClaimDraftReport, identities: Map<string, string>, recorded: ReadonlySet<string>): number {
+  const cited = new Set<string>();
+
+  for (const section of draft.sections) {
+    for (const claim of section.claims) {
+      for (const line of claim.cites) {
+        const identity = identities.get(draft.shown[line - 1] ?? "");
+
+        if (identity !== undefined && recorded.has(identity)) {
+          cited.add(identity);
+        }
+      }
+    }
+  }
+
+  return cited.size;
+}
+
+/**
+ * How many recorded passages this run could have cited: those the recording names
+ * that also made it into the block the model was shown.
+ *
+ * Not the whole recording — a run that reads eight passages out of forty could not
+ * cite the other thirty-two, and a ratio against them would read as a report
+ * failing at something it was never given.
+ */
+function recordableIn(
+  draft: ClaimDraftReport,
+  identities: Map<string, string>,
+  recorded: ReadonlySet<string>,
+): number {
+  const available = new Set<string>();
+
+  for (const evidenceId of draft.shown) {
+    const identity = identities.get(evidenceId);
+
+    if (identity !== undefined && recorded.has(identity)) {
+      available.add(identity);
+    }
+  }
+
+  return available.size;
 }
 
 /**
@@ -168,7 +240,7 @@ export async function runOne(spec: QuestionSpec, root = repoRoot()): Promise<Run
     throw new Error(`${spec.id}: ${expected.error.code}: ${expected.error.message}`);
   }
 
-  const citations = recordedIdentities(expected.value.evidence);
+  const recorded = new Set(recordedIdentities(expected.value.evidence));
   const rig = replayRig(loaded.value);
 
   const clock = createFakeClock(loaded.value.recordedAt);
@@ -195,7 +267,7 @@ export async function runOne(spec: QuestionSpec, root = repoRoot()): Promise<Run
   const scriptPath = join(scriptDir, "script.json");
   writeFileSync(
     scriptPath,
-    `${JSON.stringify([planAnswerFor(spec), reportAnswerFor(spec, citations)], null, 2)}\n`,
+    `${JSON.stringify([planAnswerFor(spec), reportAnswerFor(spec)], null, 2)}\n`,
     "utf8",
   );
 
@@ -246,7 +318,8 @@ export async function runOne(spec: QuestionSpec, root = repoRoot()): Promise<Run
   const listed = runs.listEvents(spec.id);
   const events = listed.ok ? listed.value : [];
   const stored = outputs.get(spec.id, "synthesize");
-  const report = stored.ok ? draftOf(stored.value.payload) : null;
+  const report = stored.ok ? claimDraftOf(stored.value.payload) : null;
+  const identities = identitiesOf(outputs, spec.id, events);
   const total: Usage = usageOf(events);
 
   return {
@@ -261,8 +334,8 @@ export async function runOne(spec: QuestionSpec, root = repoRoot()): Promise<Run
       degraded: ran.value.degraded,
       microUsd: total.microUsd,
       spentBy: spentByOf(events),
-      recordable: citations.length,
-      citations: report === null ? 0 : citationsIn(report.body, citations),
+      recordable: report === null ? 0 : recordableIn(report, identities, recorded),
+      citations: report === null ? 0 : citationsIn(report, identities, recorded),
       report,
       modelCalls,
       pages,

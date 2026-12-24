@@ -11,8 +11,13 @@ import type { StepKind } from "./run.js";
  * it was written with, and `currentPayload` is the only thing allowed to decide
  * that a newer one cannot be read — a store that quietly parsed every payload as
  * the current shape would turn a version bump into silent misinterpretation.
+ *
+ * 2 since S3: a synthesize payload is **claims and the block manifest**, not
+ * sections of prose. A version-1 row is refused rather than upgraded in place —
+ * it has no claims to gate, and reading prose as if it were claims would mean
+ * judging a shape nobody wrote (ADR-0021).
  */
-export const STEP_OUTPUT_SCHEMA_VERSION = 1;
+export const STEP_OUTPUT_SCHEMA_VERSION = 2;
 
 /**
  * Two mebibytes. The side table exists so the event log stays small; a payload

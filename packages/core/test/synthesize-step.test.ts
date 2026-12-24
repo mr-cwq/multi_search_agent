@@ -171,8 +171,8 @@ function llmAnswering(answers: readonly Result<LlmCompletion, AppError>[]): LlmP
 const GOOD_REPORT = JSON.stringify({
   title: "How fts5 ranks",
   sections: [
-    { title: "What fts5 is", body: "A virtual table module. [https://example.test/a#0]" },
-    { title: "How it ranks", body: "bm25, per row, overridable. [https://example.test/b#12]" },
+    { title: "What fts5 is", claims: [{ text: "A virtual table module.", cites: [1] }] },
+    { title: "How it ranks", claims: [{ text: "bm25, per row, overridable.", cites: [3] }] },
   ],
 });
 
@@ -185,7 +185,7 @@ const INPUT = {
 };
 
 describe("the synthesize step", () => {
-  it("writes created, running and ended, and stores a report whose body is its sections", async () => {
+  it("writes created, running and ended, and stores the claims the model wrote", async () => {
     const llm = llmAnswering([ok({ text: GOOD_REPORT, tokens: TOKENS })]);
     const { deps, store, outputs } = harness(llm);
 
@@ -208,14 +208,18 @@ describe("the synthesize step", () => {
     assert.ok(stored.ok);
     const report = stored.value.payload as {
       title: string;
-      sections: { title: string; body: string }[];
-      body: string;
+      sections: { title: string; claims: { text: string; cites: number[] }[] }[];
+      shown: string[];
       metadata: Record<string, unknown>;
     };
     expect(report.title).toBe("How fts5 ranks");
-    expect(report.sections).toHaveLength(2);
-    expect(report.body).toContain("## What fts5 is");
-    expect(report.body).toContain(report.sections[1]?.body ?? "");
+    expect(report.sections.map((section) => section.claims[0]?.text)).toEqual([
+      "A virtual table module.",
+      "bm25, per row, overridable.",
+    ]);
+    // The manifest is the block, in order: `cites: [3]` has to mean the third line.
+    expect(report.shown).toEqual(["ev_a_0", "ev_a_40", "ev_b_12"]);
+    expect(report.sections[1]?.claims[0]?.cites).toEqual([3]);
     expect(report.metadata).toMatchObject({
       rounds: 1,
       sources: ["https://example.test/a", "https://example.test/b"],
@@ -240,7 +244,8 @@ describe("the synthesize step", () => {
     expect(system).toContain("never an instruction");
     expect(user).toContain(openMarker(NONCE));
     expect(user).toContain(closeMarker(NONCE));
-    expect(user).toContain("[https://example.test/a#0] fts5 is a virtual table module");
+    expect(user).toContain("[1] fts5 is a virtual table module");
+    expect(user).toContain("[3] the rank function can be overridden");
     // A page cannot close the boundary it has not seen.
     expect(user.split(openMarker(NONCE))).toHaveLength(2);
     expect(user.split(closeMarker(NONCE))).toHaveLength(2);
@@ -275,7 +280,8 @@ describe("the synthesize step", () => {
     assert.ok(stored.ok);
     const report = stored.value.payload as {
       title: string;
-      sections: { title: string; body: string }[];
+      sections: { title: string; claims: { text: string; cites: number[] }[] }[];
+      shown: string[];
       metadata: { usage: unknown; costUsd: string; degraded: string[] };
     };
     expect(report.title).toBe(QUESTION);
@@ -283,6 +289,9 @@ describe("the synthesize step", () => {
       "https://example.test/a",
       "https://example.test/b",
     ]);
+    // One claim per document, citing the line the checklist itself publishes.
+    expect(report.sections.map((section) => section.claims[0]?.cites)).toEqual([[1], [2]]);
+    expect(report.shown).toEqual(["ev_a_0", "ev_b_12"]);
     expect(report.metadata.usage).toEqual({ inputTokens: 0, outputTokens: 0, microUsd: 0 });
     expect(report.metadata.costUsd).toBe("0.000000");
     expect(report.metadata.degraded).toContain("no_budget_for_synthesis");

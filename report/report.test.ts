@@ -63,8 +63,22 @@ describe("the report suite", () => {
       if (sample.citations === 0) {
         failures.push(`${sample.id}: the report cites none of the ${String(sample.recordable)} recorded passages`);
       }
-      if (!report.body.includes(`## ${report.sections[0]?.title ?? ""}`)) {
-        failures.push(`${sample.id}: the body does not carry the sections' own headings`);
+      for (const section of report.sections) {
+        if (section.claims.length === 0) {
+          failures.push(`${sample.id}: "${section.title}" carries no claim`);
+        }
+        for (const claim of section.claims) {
+          if (claim.text.trim() === "") {
+            failures.push(`${sample.id}: "${section.title}" has a claim that says nothing`);
+          }
+          for (const line of claim.cites) {
+            if (!Number.isInteger(line) || line < 1 || line > report.shown.length) {
+              failures.push(
+                `${sample.id}: a claim cites line ${String(line)} of a ${String(report.shown.length)}-line block`,
+              );
+            }
+          }
+        }
       }
       if (sample.degraded.length > 0) {
         failures.push(`${sample.id}: a recorded run degraded — [${sample.degraded.join(", ")}]`);

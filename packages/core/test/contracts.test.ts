@@ -45,9 +45,17 @@ const validEvidence = {
   fetchedAt: 1766400000000,
 };
 
-const validClaim = { id: "cl_01", text: "node:sqlite is still marked experimental." };
+const validClaim = { id: "c1", text: "node:sqlite is still marked experimental.", citations: [1] };
 
-const validCitation = { id: "ci_01", claimId: "cl_01", evidenceId: "ev_01" };
+const validCitation = {
+  n: 1,
+  evidenceId: "ev_01",
+  documentId: "doc_0123456789ab",
+  url: "https://nodejs.org/api/sqlite.html",
+  offset: 1204,
+  quote: "The node:sqlite module is experimental.",
+  reachable: null,
+};
 
 type FailureLike = { readonly ok: boolean; readonly error?: unknown };
 
@@ -218,7 +226,7 @@ describe("evidence, claim and citation contracts", () => {
     expect(fieldPath(parsed)).toBe("documentId");
   });
 
-  it("accepts a claim and a citation edge between claim and evidence", () => {
+  it("accepts a published claim and the citation it points at", () => {
     expect(parseClaim(validClaim).ok).toBe(true);
     expect(parseCitation(validCitation).ok).toBe(true);
   });

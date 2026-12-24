@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { citationFor, createHarness, planAnswer, reportAnswer, startedOk } from "./support/harness.js";
+import { createHarness, planAnswer, reportAnswer, startedOk } from "./support/harness.js";
 import type { ScriptTurn } from "./support/harness.js";
 import { degradedReasons } from "./support/log.js";
 import { createOfflineWorld } from "./support/offline.js";
@@ -35,7 +35,7 @@ function turn(text: string, microUsd = 0): ScriptTurn {
 
 interface ReportArtifact {
   readonly title: string;
-  readonly sections: readonly { readonly heading: string; readonly body: string }[];
+  readonly sections: readonly { readonly title: string; readonly claims: readonly { readonly text: string }[] }[];
   readonly metadata: { readonly degraded: readonly string[]; readonly costUsd: string };
 }
 
@@ -48,7 +48,7 @@ describe("running out of budget", () => {
       // estimate, and then the report costs $0.192 — twelve thousandths over.
       budgetUsd: 0.4,
       maxRounds: 1,
-      script: [turn(planAnswer(), 96_000), turn(reportAnswer(citationFor(HOST)), 192_000)],
+      script: [turn(planAnswer(), 96_000), turn(reportAnswer(), 192_000)],
     });
 
     const outcome = await startedOk(harness);
@@ -76,7 +76,7 @@ describe("running out of budget", () => {
       // report, so the money stays with the rounds and the report becomes a list.
       budgetUsd: 0.3,
       maxRounds: 2,
-      script: [turn(planAnswer(), 150_000), turn(reportAnswer(citationFor(HOST)))],
+      script: [turn(planAnswer(), 150_000), turn(reportAnswer())],
     });
 
     const outcome = await startedOk(harness);

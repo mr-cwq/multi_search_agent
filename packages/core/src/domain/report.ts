@@ -1,18 +1,24 @@
+import type { Citation, Claim, ClaimDraft, UnsupportedClaim } from "./claim.js";
+import { claimIdOf } from "./claim.js";
+import type { ReportStats } from "./claim.js";
 import type { Evidence } from "./evidence.js";
 import type { DegradeReason } from "./run-event.js";
 import type { Usage } from "./usage.js";
 
 /**
- * The run's product: a draft report, structured rather than a string with a
- * ledger beside it.
+ * The run's product, in two shapes: the draft the model wrote, and the report the
+ * gate vouched for.
  *
- * Three decisions live here.
+ * **The draft records what the model said; the report records what survived.**
+ * S3 split them because they answer different questions — "what did the model
+ * claim" is only interesting next to "which of those claims can this system
+ * stand behind". So the draft is a list of claims and the block lines they cite;
+ * the report is the same claims with resolved, numbered citations, plus the ones
+ * that were refused and why (ADR-0021).
  *
- * **`sections` is the anchor.** The support gate checks a report sentence by
- * sentence (S3), and a sentence can only be checked if it belongs to a section
- * that knows its own heading. `body` is therefore *derived* — {@link bodyOf} is
- * the only way it is built, and a report whose body disagrees with its sections
- * is not a report this code can produce.
+ * **Markdown is a view, not a shape.** Nothing here stores rendered text: the
+ * report is data, {@link markdownOf} is one rendering of it, `GET /runs/:id/report`
+ * is another. A stored string would be a second copy of the report that can drift.
  *
  * **The evidence budget is a character count, not a token count.** A prompt's
  * price is a token count, which only the provider knows; a retrieval's output is
@@ -51,19 +57,19 @@ export const EVIDENCE_PER_DOCUMENT = 3;
 /** How much of a document a checklist draft quotes when there is no money for prose. */
 export const CHECKLIST_SNIPPET_CHARS = 200;
 
-/** One heading and its prose. `title` is what the outline asked for. */
-export interface ReportSection {
+/** One heading and the claims written under it. */
+export interface DraftSection {
   readonly title: string;
-  readonly body: string;
+  readonly claims: readonly ClaimDraft[];
 }
 
 /**
- * What the report says about its own making. Every field is a fact the log
- * already holds, restated where a reader of the report can see it without a
- * second tool: how many rounds ran, which pages were cited, what was given up,
- * what the report cost and at which prices.
+ * What the draft says about its own making. Every field is a fact the log already
+ * holds, restated where a reader of the report can see it without a second tool:
+ * how many rounds ran, which pages were cited, what was given up, what the report
+ * cost and at which prices.
  */
-export interface ReportMetadata {
+export interface DraftMetadata {
   readonly rounds: number;
   /** Distinct document URLs the kept evidence came from, in report order. */
   readonly sources: readonly string[];
@@ -77,36 +83,200 @@ export interface ReportMetadata {
   readonly model: string;
 }
 
-export interface DraftReport {
+/**
+ * The synthesize step's artifact: the model's claims, and the manifest of what it
+ * was shown.
+ *
+ * `shown` is the list of evidence ids in block order, so `cites: [2]` means "the
+ * second line of the block". Without it a stored draft would be unreadable — the
+ * numbers would point at nothing — which is why the block and the manifest are
+ * built by one function in the step and stored together.
+ */
+export interface ClaimDraftReport {
+  readonly title: string;
+  readonly sections: readonly DraftSection[];
+  readonly shown: readonly string[];
+  readonly metadata: DraftMetadata;
+}
+
+/** The report's metadata: the draft's, plus which gate judged it. */
+export interface ReportMetadata extends DraftMetadata {
+  readonly gateVersion: number;
+}
+
+/** One heading and the claims that survived under it. */
+export interface ReportSection {
+  readonly title: string;
+  readonly claims: readonly Claim[];
+}
+
+/** A claim before it is given a name: what the gate hands {@link reportOf}. */
+export type CitedClaim = Omit<Claim, "id">;
+
+/** A section before its claims are named. */
+export interface ReportSectionDraft {
+  readonly title: string;
+  readonly claims: readonly CitedClaim[];
+}
+
+/**
+ * The report: what this system stands behind, and what it refused to.
+ *
+ * `citations` is the reference list — one entry per piece of evidence any claim
+ * cites, numbered in first-cited order. `unsupported` is the audit trail: the
+ * claims that were dropped, each with the reason, so a reader can see that the
+ * gate refused something rather than that the model had nothing to say.
+ */
+export interface Report {
   readonly title: string;
   readonly sections: readonly ReportSection[];
-  /** Built by {@link bodyOf} from `sections`; never assembled independently. */
-  readonly body: string;
+  readonly citations: readonly Citation[];
+  readonly unsupported: readonly UnsupportedClaim[];
+  readonly stats: ReportStats;
   readonly metadata: ReportMetadata;
 }
 
-/** How a passage is cited: the page it came from and where in that page it sits. */
+/** How a passage is cited in a reference list: the page, and where in it. */
 export function citationOf(evidence: Pick<Evidence, "url" | "offset">): string {
   return `[${evidence.url}#${String(evidence.offset)}]`;
 }
 
-/** The markdown a section renders to. The `##` is the heading level the body uses. */
-export function bodyOf(sections: readonly ReportSection[]): string {
-  return sections
-    .map((section) => `## ${section.title}\n\n${section.body.trim()}`)
-    .join("\n\n");
-}
-
 /**
- * Builds the product, so `body` cannot drift from `sections`: the one constructor
- * every producer (the model's answer, the checklist fallback) goes through.
+ * Builds the draft, so the manifest and the sections are one value: the one
+ * constructor every producer (the model's answer, the checklist fallback) uses.
  */
 export function draftReportOf(
   title: string,
-  sections: readonly ReportSection[],
-  metadata: ReportMetadata,
-): DraftReport {
-  return { title, sections: [...sections], body: bodyOf(sections), metadata };
+  sections: readonly DraftSection[],
+  shown: readonly string[],
+  metadata: DraftMetadata,
+): ClaimDraftReport {
+  return { title, sections: [...sections], shown: [...shown], metadata };
+}
+
+/**
+ * Reads a stored artifact as the draft this build writes, or `null` when it is
+ * something else.
+ *
+ * The one reader of that shape: the step uses it to decide whether a finished
+ * synthesize actually produced a draft, the report suite uses it to read the
+ * draft back, and verify will use it to gate one. Three copies of "is this a
+ * draft" would be three chances to disagree about what a draft is.
+ */
+export function claimDraftOf(payload: unknown): ClaimDraftReport | null {
+  if (typeof payload !== "object" || payload === null) {
+    return null;
+  }
+
+  const record = payload as { title?: unknown; sections?: unknown; shown?: unknown; metadata?: unknown };
+  if (typeof record.title !== "string" || !Array.isArray(record.sections) || !Array.isArray(record.shown)) {
+    return null;
+  }
+
+  const shown = record.shown.filter((id): id is string => typeof id === "string");
+  if (shown.length !== record.shown.length) {
+    return null;
+  }
+
+  const sections: DraftSection[] = [];
+  for (const entry of record.sections) {
+    if (typeof entry !== "object" || entry === null) {
+      return null;
+    }
+
+    const section = entry as { title?: unknown; claims?: unknown };
+    if (typeof section.title !== "string" || !Array.isArray(section.claims)) {
+      return null;
+    }
+
+    const claims: ClaimDraft[] = [];
+    for (const claim of section.claims) {
+      if (typeof claim !== "object" || claim === null) {
+        return null;
+      }
+
+      const stated = claim as { text?: unknown; cites?: unknown };
+      if (typeof stated.text !== "string" || !Array.isArray(stated.cites)) {
+        return null;
+      }
+
+      const cites = stated.cites.filter((line): line is number => Number.isInteger(line));
+      if (cites.length !== stated.cites.length) {
+        return null;
+      }
+
+      claims.push({ text: stated.text, cites });
+    }
+
+    sections.push({ title: section.title, claims });
+  }
+
+  const metadata = record.metadata;
+  if (typeof metadata !== "object" || metadata === null) {
+    return null;
+  }
+
+  return { title: record.title, sections, shown, metadata: metadata as unknown as DraftMetadata };
+}
+
+/**
+ * Builds the report, naming its claims in reading order: `c1`, `c2`, … across
+ * sections. The name is derived rather than supplied, so two claims cannot share
+ * one and a stored report cannot disagree with its own ids.
+ */
+export function reportOf(
+  title: string,
+  sections: readonly ReportSectionDraft[],
+  rest: {
+    readonly citations: readonly Citation[];
+    readonly unsupported: readonly UnsupportedClaim[];
+    readonly stats: ReportStats;
+    readonly metadata: ReportMetadata;
+  },
+): Report {
+  let ordinal = 0;
+
+  const named = sections.map((section) => ({
+    title: section.title,
+    claims: section.claims.map((claim) => {
+      ordinal += 1;
+
+      return { id: claimIdOf(ordinal), text: claim.text, citations: [...claim.citations] };
+    }),
+  }));
+
+  return { title, sections: named, ...rest };
+}
+
+/** One claim as a reader sees it: its sentence, then the numbers it rests on. */
+function claimLine(claim: Claim): string {
+  return claim.citations.length === 0
+    ? claim.text
+    : `${claim.text} ${claim.citations.map((n) => `[${String(n)}]`).join("")}`;
+}
+
+/**
+ * The Markdown view: headings, claims with their numbers, and the reference list.
+ *
+ * The numbers are the report's own, not the block's: what a reader follows is
+ * `[2]` → `2. url#offset`, and the block is a detail of the prompt that produced
+ * them. An empty reference list renders nothing rather than an empty heading.
+ */
+export function markdownOf(report: Report): string {
+  const blocks: string[] = [`# ${report.title}`];
+
+  for (const section of report.sections) {
+    blocks.push(`## ${section.title}`, section.claims.map(claimLine).join("\n\n"));
+  }
+
+  if (report.citations.length > 0) {
+    blocks.push(
+      "## References",
+      report.citations.map((entry) => `${String(entry.n)}. ${entry.url}#${String(entry.offset)}`).join("\n"),
+    );
+  }
+
+  return blocks.join("\n\n");
 }
 
 /** What {@link selectForReport} kept, and what it had to leave behind. */
@@ -128,9 +298,27 @@ export interface ReportSelection {
   readonly dropped: number;
 }
 
-/** One passage as the prompt sees it: its citation, then its words. */
-export function evidenceLine(evidence: Evidence): string {
-  return `${citationOf(evidence)} ${evidence.quote}`;
+/**
+ * One passage as the prompt sees it: its line number, then its words.
+ *
+ * The number is what the model copies into a claim (`cites: [3]`); the evidence id
+ * behind it stays out of the prompt on purpose — twelve hex characters are a
+ * transcription surface, one digit is not.
+ */
+export function evidenceLine(line: number, evidence: Evidence): string {
+  return `[${String(line)}] ${evidence.quote}`;
+}
+
+/**
+ * The evidence block, and the manifest that says which evidence each line is.
+ *
+ * `shown` is the block's order: `shown[n - 1]` is the evidence line `n` names. The
+ * two travel together because a block whose lines and manifest disagree would make
+ * every citation in the report resolve to the wrong passage.
+ */
+export interface EvidenceBlock {
+  readonly shown: readonly string[];
+  readonly text: string;
 }
 
 /** One document and its passages, as the prompt and the checklist both want them. */
@@ -139,6 +327,7 @@ export interface DocumentPassages {
   readonly url: string;
   readonly passages: readonly Evidence[];
 }
+
 /**
  * Groups by document, keeping each document's passages in offset order.
  * Documents come back in the order they were first read, so two identical
@@ -202,7 +391,8 @@ export function selectForReport(
   for (const group of ranked) {
     const take = group.passages.slice(0, EVIDENCE_PER_DOCUMENT);
     for (const passage of take) {
-      const cost = evidenceLine(passage).length + 1;
+      // Priced as the line it will become: the number is part of the block.
+      const cost = evidenceLine(kept.length + 1, passage).length + 1;
 
       if (used + cost > chars) {
         return {
@@ -235,12 +425,53 @@ export function selectForReport(
   };
 }
 
-/** What a checklist draft says about one document: where it is, and how it starts. */
-export function checklistSection(document: DocumentPassages, snippetChars = CHECKLIST_SNIPPET_CHARS): ReportSection {
-  const first = document.passages[0];
+/**
+ * The checklist: one section per document, its URL as the heading, the first 200
+ * characters of its first passage as the one claim — cited by the line it will
+ * occupy in the manifest this function also returns.
+ *
+ * It goes through the same draft shape as a model answer so the gate has one kind
+ * of input, not two: a checklist claim is a claim, and it can be refused like any
+ * other.
+ */
+export function checklistOf(
+  evidence: readonly Evidence[],
+  snippetChars: number = CHECKLIST_SNIPPET_CHARS,
+): { readonly sections: readonly DraftSection[]; readonly shown: readonly string[] } {
+  const shown: string[] = [];
+  const sections: DraftSection[] = [];
 
-  return {
-    title: document.url,
-    body: first === undefined ? "" : `${first.quote.slice(0, snippetChars)} ${citationOf(first)}`.trim(),
-  };
+  for (const document of documentsOf(evidence)) {
+    const first = document.passages[0];
+    if (first === undefined) {
+      continue;
+    }
+
+    shown.push(first.id);
+    sections.push({
+      title: document.url,
+      claims: [{ text: first.quote.slice(0, snippetChars), cites: [shown.length] }],
+    });
+  }
+
+  return { sections, shown };
+}
+
+/** The block handed to the model: each document's URL, then its numbered lines. */
+export function blockLinesOf(evidence: readonly Evidence[]): EvidenceBlock {
+  const shown: string[] = [];
+  const groups: string[][] = [];
+
+  for (const document of documentsOf(evidence)) {
+    const lines: string[] = [`# ${document.url}`];
+
+    for (const passage of document.passages) {
+      shown.push(passage.id);
+      lines.push(evidenceLine(shown.length, passage));
+    }
+
+    groups.push(lines);
+  }
+
+  return { shown, text: groups.map((lines) => lines.join("\n")).join("\n\n") };
 }

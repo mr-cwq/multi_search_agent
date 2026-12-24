@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { citationFor, createHarness, planAnswer, reportAnswer, startedOk } from "./support/harness.js";
+import { createHarness, planAnswer, reportAnswer, startedOk } from "./support/harness.js";
 import type { ScriptTurn } from "./support/harness.js";
 import { endedSteps } from "./support/log.js";
 import { createOfflineWorld } from "./support/offline.js";
@@ -35,7 +35,7 @@ describe("cancelling a run", () => {
       world,
       parkModel: model,
       signal: controller.signal,
-      script: [turn(planAnswer()), turn(reportAnswer(citationFor(HOST)))],
+      script: [turn(planAnswer()), turn(reportAnswer())],
     });
 
     const ran = startedOk(harness);
@@ -57,7 +57,7 @@ describe("cancelling a run", () => {
       world,
       maxRounds: 1,
       signal: controller.signal,
-      script: [turn(planAnswer()), turn(reportAnswer(citationFor(HOST)))],
+      script: [turn(planAnswer()), turn(reportAnswer())],
     });
 
     const ran = startedOk(harness);
@@ -81,7 +81,7 @@ describe("cancelling a run", () => {
       maxRounds: 1,
       parkModel: model,
       signal: controller.signal,
-      script: [turn(planAnswer()), turn(reportAnswer(citationFor(HOST)))],
+      script: [turn(planAnswer()), turn(reportAnswer())],
     });
 
     const ran = startedOk(harness);

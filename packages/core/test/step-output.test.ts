@@ -47,7 +47,7 @@ describe("a step output's digest", () => {
     expect(accepted({ payload: { queries: [] } }).outputHash).not.toBe(base);
     expect(accepted({ kind: "synthesize" }).outputHash).not.toBe(base);
     expect(accepted({ inputHash: "sha256:def" }).outputHash).not.toBe(base);
-    expect(accepted({ schemaVersion: 2 }).outputHash).not.toBe(base);
+    expect(accepted({ schemaVersion: STEP_OUTPUT_SCHEMA_VERSION + 1 }).outputHash).not.toBe(base);
   });
 
   it("does not depend on where the output is stored or when it was written", () => {
@@ -137,6 +137,20 @@ describe("reading a payload back", () => {
       expect(outcome.error.code).toBe("E_STORE_SCHEMA_TOO_NEW");
       expect(outcome.error.details?.["schemaVersion"]).toBe(String(STEP_OUTPUT_SCHEMA_VERSION + 1));
       expect(outcome.error.details?.["knownVersion"]).toBe(String(STEP_OUTPUT_SCHEMA_VERSION));
+    }
+  });
+
+  it("refuses a version-1 row by name rather than reading prose as claims", () => {
+    // The bump to 2 is a shape change, not a widening: a v1 synthesize payload is
+    // sections of prose with no claims in it, and a build that guessed would be
+    // gating a report nobody wrote (ADR-0021).
+    const outcome = currentPayload(accepted({ schemaVersion: 1, kind: "synthesize" }));
+
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) {
+      expect(outcome.error.code).toBe("E_STORE_SCHEMA_TOO_NEW");
+      expect(outcome.error.details?.["schemaVersion"]).toBe("1");
+      expect(outcome.error.details?.["knownVersion"]).toBe("2");
     }
   });
 });

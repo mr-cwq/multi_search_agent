@@ -1,23 +1,31 @@
 import { z } from "zod";
 
+import type { Claim, Citation } from "../domain/claim.js";
 import { appError } from "../domain/errors.js";
 import type { AppError } from "../domain/errors.js";
 import { REPORT_BOUNDS } from "../domain/report.js";
 import { err, ok } from "../domain/result.js";
 import type { Result } from "../domain/result.js";
 
-import { issuePath } from "./parse.js";
+import { issuePath, parseWithSchema } from "./parse.js";
 
 /**
- * A report answer as a contract: a title, and sections whose `body` is the prose
- * the support gate will later read sentence by sentence.
+ * A report answer as a contract: a title, and sections of claims whose citations
+ * the support gate will later resolve and judge.
  *
- * What is checked here is shape, not truth. Whether a sentence is supported by
- * its citation is the gate's question (S3), and a contract that tried to answer it
+ * What is checked here is shape, not truth. Whether a claim is supported by what
+ * it cites is the gate's question (S3), and a contract that tried to answer it
  * would be a second, weaker judge of the same thing. What the contract does
  * refuse is the shapes that make the gate impossible: an empty section (nothing
- * to check), a duplicate heading (two anchors with one name), and a body with no
- * citation at all (a report that cannot cite is not a draft, it is an essay).
+ * to check), a duplicate heading (two anchors with one name), and a claim with no
+ * text (a sentence that asserts nothing, with or without a citation).
+ *
+ * A claim that cites **nothing** is accepted on purpose. `cites: []` is the shape
+ * of an unsupported claim, and unsupported is a verdict the report has to be able
+ * to publish — as `no_citation` in `unsupported`, counted in the stats, visible to
+ * a reader. Refusing it here would turn a truthfulness problem into a schema
+ * failure, spend a repair call on it, and lose the evidence of what the model
+ * actually asserted.
  *
  * The refusals are `E_LLM_SCHEMA`, because this shape comes from a model and the
  * repair loop (one retry) is what a schema failure is for.
@@ -25,17 +33,21 @@ import { issuePath } from "./parse.js";
 
 const heading = z.string().trim().min(1, "a section must have a title");
 
+const claim = z
+  .object({
+    text: z.string().trim().min(1, "a claim must say something"),
+    // Block numbers are 1-based; `0` or a fraction cannot name a line. Whether the
+    // number names a line that exists is the gate's question, not the contract's.
+    cites: z
+      .array(z.number().int().positive("a citation is a block line number, from one"))
+      .default([]),
+  })
+  .strict();
+
 const section = z
   .object({
     title: heading,
-    body: z
-      .string()
-      .trim()
-      .min(1, "a section must have a body")
-      .refine(
-        (body) => /\[[^\s#\]]+#\d+\]/u.test(body),
-        "a section must cite at least one passage, as [url#offset]",
-      ),
+    claims: z.array(claim).min(1, "a section must carry at least one claim"),
   })
   .strict();
 
@@ -56,7 +68,10 @@ export const ReportAnswerSchema = z
 
 export interface ReportAnswer {
   readonly title: string;
-  readonly sections: readonly { readonly title: string; readonly body: string }[];
+  readonly sections: readonly {
+    readonly title: string;
+    readonly claims: readonly { readonly text: string; readonly cites: readonly number[] }[];
+  }[];
 }
 
 function refuse(message: string, path: string): AppError {
@@ -77,4 +92,45 @@ export function parseReportAnswer(input: unknown): Result<ReportAnswer, AppError
   const path = issuePath(parsed.error);
 
   return err(refuse(first?.message ?? "invalid value", path));
+}
+
+/**
+ * The report's own two shapes, as published rather than as asked for: a claim with
+ * a name and the numbers it cites, and one resolved citation.
+ *
+ * A published claim may in principle cite nothing — the type allows it, because
+ * the gate is what decides a claim is supported, and this contract only describes
+ * what a report is made of. In practice the gate drops an uncited claim rather
+ * than publishing it, which is a fact about the gate, not about the shape.
+ */
+export const ClaimSchema = z
+  .object({
+    id: z.string().min(1),
+    text: z.string().min(1),
+    citations: z.array(z.number().int().positive()),
+  })
+  .strict() satisfies z.ZodType<Claim>;
+
+export const CitationSchema = z
+  .object({
+    n: z.number().int().positive(),
+    evidenceId: z.string().min(1),
+    documentId: z.string().min(1),
+    url: z.url(),
+    offset: z.number().int().nonnegative(),
+    quote: z.string().min(1),
+    // `null` is "not asked", which S3 never fills in (ADR-0020).
+    reachable: z.boolean().nullable(),
+  })
+  .strict() satisfies z.ZodType<Citation>;
+
+export const CLAIM_KEYS: readonly string[] = Object.keys(ClaimSchema.shape);
+export const CITATION_KEYS: readonly string[] = Object.keys(CitationSchema.shape);
+
+export function parseClaim(input: unknown): Result<Claim, AppError> {
+  return parseWithSchema(ClaimSchema, "claim", input);
+}
+
+export function parseCitation(input: unknown): Result<Citation, AppError> {
+  return parseWithSchema(CitationSchema, "citation", input);
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { appError } from "../packages/core/src/domain/errors.js";
 
-import { citationFor, createHarness, planAnswer, reportAnswer, startedOk } from "./support/harness.js";
+import { createHarness, planAnswer, reportAnswer, startedOk } from "./support/harness.js";
 import type { ScriptTurn } from "./support/harness.js";
 import { endedEvents, retriedEvents } from "./support/log.js";
 import { createOfflineWorld } from "./support/offline.js";
@@ -37,7 +37,7 @@ describe("retrying", () => {
         appError("E_LLM_TIMEOUT", "the model did not answer in time"),
         appError("E_LLM_TIMEOUT", "the model did not answer in time"),
       ],
-      script: [turn(planAnswer()), turn(reportAnswer(citationFor(HOST)))],
+      script: [turn(planAnswer()), turn(reportAnswer())],
     });
 
     const outcome = await startedOk(harness);
@@ -70,7 +70,7 @@ describe("retrying", () => {
         turn(NOT_A_REPORT),
         turn(NOT_A_REPORT),
         turn(NOT_A_REPORT),
-        turn(reportAnswer(citationFor(HOST))),
+        turn(reportAnswer()),
       ],
     });
 
@@ -92,7 +92,7 @@ describe("retrying", () => {
     const harness = createHarness({
       world,
       maxRounds: 1,
-      script: [turn(planAnswer()), turn(reportAnswer(citationFor(HOST)))],
+      script: [turn(planAnswer()), turn(reportAnswer())],
     });
 
     const outcome = await startedOk(harness);

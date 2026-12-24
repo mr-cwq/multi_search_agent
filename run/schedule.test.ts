@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { createSemaphore } from "../packages/core/src/application/semaphore.js";
 
-import { citationFor, createHarness, planAnswer, reportAnswer, startedOk } from "./support/harness.js";
+import { createHarness, planAnswer, reportAnswer, startedOk } from "./support/harness.js";
 import type { ScriptTurn } from "./support/harness.js";
 import { endedSteps } from "./support/log.js";
 import { createOfflineWorld } from "./support/offline.js";
@@ -54,7 +54,7 @@ describe("the order a run happens in", () => {
       // One round, so "the order" is the four steps of one round and not a
       // corroboration loop the fixture's single page can never satisfy.
       maxRounds: 1,
-      script: [turn(planAnswer()), turn(reportAnswer(citationFor("order.fixture.test")))],
+      script: [turn(planAnswer()), turn(reportAnswer())],
     });
 
     const outcome = await startedOk(harness);
@@ -78,12 +78,9 @@ describe("the socket budget", () => {
       socketBudget,
       parkPages: true,
     });
-    const script = (host: string): ScriptTurn[] => [
-      turn(planAnswer()),
-      turn(reportAnswer(citationFor(host))),
-    ];
-    const a = createHarness({ world, host: "a.sockets.fixture.test", maxRounds: 1, script: script("a.sockets.fixture.test") });
-    const b = createHarness({ world, host: "b.sockets.fixture.test", maxRounds: 1, script: script("b.sockets.fixture.test") });
+    const script = (): ScriptTurn[] => [turn(planAnswer()), turn(reportAnswer())];
+    const a = createHarness({ world, host: "a.sockets.fixture.test", maxRounds: 1, script: script() });
+    const b = createHarness({ world, host: "b.sockets.fixture.test", maxRounds: 1, script: script() });
 
     return { world, both: Promise.all([startedOk(a), startedOk(b)]) };
   };
@@ -133,7 +130,7 @@ describe("the model slot", () => {
       maxRounds: 1,
       slots: slots.value,
       parkModel: model,
-      script: [turn(planAnswer()), turn(reportAnswer(citationFor("a.slots.fixture.test")))],
+      script: [turn(planAnswer()), turn(reportAnswer())],
     });
     const b = createHarness({
       world,
@@ -141,7 +138,7 @@ describe("the model slot", () => {
       maxRounds: 1,
       slots: slots.value,
       parkModel: model,
-      script: [turn(planAnswer()), turn(reportAnswer(citationFor("b.slots.fixture.test")))],
+      script: [turn(planAnswer()), turn(reportAnswer())],
     });
 
     const both = Promise.all([startedOk(a), startedOk(b)]);
