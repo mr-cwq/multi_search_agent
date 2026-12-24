@@ -141,7 +141,7 @@ describe("retrieval metrics", () => {
 
     const exposition = registry.render();
 
-    assert.match(exposition, /msa_fetch_bytes\{kind="page"\} 123/u);
+    assert.match(exposition, /msa_fetch_bytes_total\{kind="page"\} 123/u);
     assert.match(exposition, /msa_evidence_count\{kind="kept"\} 5/u);
     assert.match(exposition, /msa_evidence_count\{kind="near_duplicate"\} 2/u);
   });

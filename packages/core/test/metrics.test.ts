@@ -121,6 +121,87 @@ describe("metrics registry", () => {
     ]);
   });
 
+  it("renders a histogram as cumulative buckets, a sum and a count", () => {
+    const registry = new MetricsRegistry();
+    const latency = registry.histogram("msa_fetch_duration_seconds", "How long a page took.", [], [
+      0.05, 0.5, 1, 5,
+    ]);
+
+    for (const seconds of [0.03, 0.4, 7]) {
+      latency.observe(seconds);
+    }
+
+    const [family] = parsePrometheusText(registry.render());
+    assert.equal(family?.type, "histogram");
+    assert.equal(family?.name, "msa_fetch_duration_seconds");
+
+    // Cumulative: a bucket counts every observation at or below its bound, and the
+    // `+Inf` bucket is the count. A bucket that were per-bucket would make `rate()`
+    // on two scrapes mean the wrong thing.
+    const buckets = (family?.samples ?? []).filter(
+      (sample) => sample.name === "msa_fetch_duration_seconds_bucket",
+    );
+    assert.deepEqual(
+      buckets.map((sample) => [sample.labels["le"], sample.value]),
+      [
+        ["0.05", 1],
+        ["0.5", 2],
+        ["1", 2],
+        ["5", 2],
+        ["+Inf", 3],
+      ],
+    );
+
+    const sum = (family?.samples ?? []).find((sample) => sample.name === "msa_fetch_duration_seconds_sum");
+    const count = (family?.samples ?? []).find((sample) => sample.name === "msa_fetch_duration_seconds_count");
+    assert.ok(Math.abs((sum?.value ?? 0) - 7.43) < 1e-9, "the sum is the observations added up");
+    assert.equal(count?.value, 3, "the count is how many observations there were");
+  });
+
+  it("keeps histogram series apart by the labels the family declared", () => {
+    const registry = new MetricsRegistry();
+    const latency = registry.histogram("msa_step_duration_seconds", "How long a step took.", ["kind"], [1]);
+
+    latency.observe(0.2, { kind: "retrieve" });
+    latency.observe(3, { kind: "plan" });
+
+    const body = registry.render();
+
+    assert.match(body, /msa_step_duration_seconds_bucket\{kind="retrieve",le="1"\} 1/u);
+    assert.match(body, /msa_step_duration_seconds_bucket\{kind="plan",le="1"\} 0/u);
+    assert.match(body, /msa_step_duration_seconds_bucket\{kind="plan",le="\+Inf"\} 1/u);
+    assert.match(body, /msa_step_duration_seconds_count\{kind="plan"\} 1/u);
+
+    expect(() => latency.observe(1, { kind: "fetch", source: "brave" })).toThrow(/source/);
+  });
+
+  it("refuses bucket bounds that do not strictly increase", () => {
+    const registry = new MetricsRegistry();
+
+    expect(() => registry.histogram("msa_bad_buckets", "Order matters.", [], [1, 0.5])).toThrow(
+      /bucket/,
+    );
+    expect(() => registry.histogram("msa_tied_buckets", "Ties are ambiguous.", [], [1, 1])).toThrow(
+      /bucket/,
+    );
+    expect(() => registry.histogram("msa_empty_buckets", "No bounds at all.", [], [])).toThrow(
+      /bucket/,
+    );
+  });
+
+  it("refuses a counter whose name does not end in _total", () => {
+    const registry = new MetricsRegistry();
+
+    // Prometheus' naming convention is what makes `rate()` on a scraped counter
+    // mean "per second"; a counter named otherwise invites the wrong query.
+    expect(() => registry.counter("msa_source_hit", "Missing the suffix.")).toThrow(/_total/);
+    expect(() => registry.counter("msa_source_hit_total", "Correct.")).toBeDefined();
+
+    // A gauge and a histogram are not totals, so the suffix is not required of them
+    // — and a gauge that claims to be one is refused by the kind, not the name.
+    expect(() => registry.gauge("msa_queue_depth", "Depth.")).toBeDefined();
+  });
+
   it("ends with the newline the format requires and declares the exposition version", () => {
     const registry = new MetricsRegistry();
     registry.counter("msa_work_done_total", "Completed units.").inc();

@@ -220,8 +220,8 @@ describe("retrieving one question", () => {
         // The metrics saw the run: queries, bytes and the two evidence counts.
         const exposition = rig.registry.render();
 
-        assert.match(exposition, /msa_source_hit\{outcome="hit"\}/u);
-        assert.match(exposition, /msa_fetch_bytes\{kind="page"\}/u);
+        assert.match(exposition, /msa_source_hit_total\{outcome="hit"\}/u);
+        assert.match(exposition, /msa_fetch_bytes_total\{kind="page"\}/u);
         assert.match(exposition, /msa_evidence_count\{kind="kept"\}/u);
         assert.match(exposition, /msa_evidence_count\{kind="near_duplicate"\}/u);
       } finally {

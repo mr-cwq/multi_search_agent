@@ -15,8 +15,9 @@ import type { MetricsRegistry } from "./metrics.js";
  * that nobody registered throws at the door; one that is registered but never
  * emitted fails the guard test.
  *
- * The ticket names the families without a `_total` suffix, and the exposition
- * keeps those names exactly: `# TYPE … counter` is what says a counter is one.
+ * The counters carry the `_total` suffix the registry now demands. The suffix is
+ * not decoration: it is what tells a query author that `rate()` on two scrapes is
+ * the per-second answer, and the registry refuses a counter without it.
  */
 
 export const SOURCE_OUTCOMES = ["hit", "empty"] as const;
@@ -32,9 +33,9 @@ export const EVIDENCE_KINDS = ["kept", "near_duplicate"] as const;
 export type EvidenceKind = (typeof EVIDENCE_KINDS)[number];
 
 export const RETRIEVAL_METRIC_NAMES = {
-  sourceHit: "msa_source_hit",
-  sourceFail: "msa_source_fail",
-  fetchBytes: "msa_fetch_bytes",
+  sourceHit: "msa_source_hit_total",
+  sourceFail: "msa_source_fail_total",
+  fetchBytes: "msa_fetch_bytes_total",
   evidenceCount: "msa_evidence_count",
 } as const;
 

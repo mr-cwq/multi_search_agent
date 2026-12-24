@@ -133,6 +133,34 @@ function parseValue(token: string, line: number, text: string): number {
   return Number(token.replace("+Inf", "Infinity").replace("-Inf", "-Infinity"));
 }
 
+/** The sample names a histogram's family owns, per the exposition format. */
+const HISTOGRAM_SUFFIXES = ["_bucket", "_sum", "_count"] as const;
+
+/**
+ * Which family a sample belongs to. A histogram is declared once, under its base
+ * name, and its samples carry `_bucket` / `_sum` / `_count`; every other family's
+ * samples carry the declared name itself. The suffix is only stripped when the base
+ * really is a declared histogram, so a counter that happens to end in `_sum` keeps
+ * its own family.
+ */
+function owningFamily(
+  families: ReadonlyMap<string, { type: string | null }>,
+  name: string,
+): string {
+  for (const suffix of HISTOGRAM_SUFFIXES) {
+    if (!name.endsWith(suffix)) {
+      continue;
+    }
+
+    const base = name.slice(0, -suffix.length);
+    if (families.get(base)?.type === "histogram") {
+      return base;
+    }
+  }
+
+  return name;
+}
+
 interface RawSample {
   readonly name: string;
   readonly labelSource: string | null;
@@ -248,11 +276,11 @@ export function parsePrometheusText(body: string): ParsedFamily[] {
       continue;
     }
 
-    const { name, labelSource, rest } = readSample(text, line);
+    const { name: sampleName, labelSource, rest } = readSample(text, line);
 
-    const family = familyFor(name);
+    const family = familyFor(owningFamily(families, sampleName));
     if (family.type === null) {
-      fail(line, `sample for ${name} before its # TYPE`, text);
+      fail(line, `sample for ${sampleName} before its # TYPE`, text);
     }
 
     const labels = labelSource === null ? {} : parseLabels(labelSource, line, text);
@@ -264,12 +292,18 @@ export function parsePrometheusText(body: string): ParsedFamily[] {
       fail(line, "the timestamp must be an integer", text);
     }
 
-    const key = JSON.stringify(Object.entries(labels).sort());
-    if (family.samples.some((existing) => JSON.stringify(Object.entries(existing.labels).sort()) === key)) {
-      fail(line, `duplicate sample for ${name}`, text);
+    // The name is part of the key: a histogram's `_bucket` and `_count` samples can
+    // carry the same (empty) label set and are still different samples.
+    const key = JSON.stringify([sampleName, Object.entries(labels).sort()]);
+    if (
+      family.samples.some(
+        (existing) => JSON.stringify([existing.name, Object.entries(existing.labels).sort()]) === key,
+      )
+    ) {
+      fail(line, `duplicate sample for ${sampleName}`, text);
     }
 
-    family.samples.push({ name, labels, value: parseValue(tokens[0] ?? "", line, text) });
+    family.samples.push({ name: sampleName, labels, value: parseValue(tokens[0] ?? "", line, text) });
   }
 
   return [...families.values()];
