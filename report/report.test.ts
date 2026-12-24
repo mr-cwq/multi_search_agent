@@ -7,7 +7,16 @@ import { repoRoot } from "../eval/support/paths.js";
 
 import { MODEL_CALL_MS, PAGE_FETCH_MS, runOne } from "./support/one.js";
 import type { RunOutcome } from "./support/one.js";
-import { CEILINGS, p95Of, sampleLine } from "./support/samples.js";
+import {
+  CEILINGS,
+  p95Of,
+  percentOf,
+  pooledRatioOf,
+  refusalLinesOf,
+  sampleLine,
+  setLine,
+  verdictOf,
+} from "./support/samples.js";
 
 /**
  * The report suite: ten questions of the regression set, run as whole Runs.
@@ -27,6 +36,15 @@ import { CEILINGS, p95Of, sampleLine } from "./support/samples.js";
 
 const set = loadRegression(repoRoot());
 const ran: RunOutcome[] = [];
+
+/**
+ * The share of offered citations that has to resolve, per question and for the set.
+ *
+ * The ticket's number, not the gate's: a recorded page is a page the run fetched, so
+ * these ten measure exactly `1`, and the floor is what a *live* page may cost a run
+ * before the report has stopped being checkable.
+ */
+const RESOLVE_FLOOR = 0.98;
 
 function samples() {
   return ran.map((entry) => entry.sample);
@@ -77,25 +95,16 @@ describe("the report suite", () => {
             failures.push(`${sample.id}: "${section.title}" has a claim that says nothing`);
           }
           if (claim.citations.length === 0) {
-            failures.push(`${sample.id}: "${section.title}" has a claim with no citation`);
+            failures.push(`${sample.id}: "${section.title}" · "${claim.text}" cites nothing`);
           }
           for (const n of claim.citations) {
             if (!listed.has(n)) {
-              failures.push(`${sample.id}: a claim cites [${String(n)}], which the reference list does not carry`);
+              failures.push(
+                `${sample.id}: "${section.title}" · "${claim.text}" cites [${String(n)}], which the reference list does not carry`,
+              );
             }
           }
         }
-      }
-      // The pages of a recording are the pages the run fetched, so every citation
-      // resolves and the gate refuses nothing: these ten reports are whole, not
-      // reports with the unsupported half shaken out of them.
-      if (report.unsupported.length > 0) {
-        failures.push(`${sample.id}: the gate refused ${String(report.unsupported.length)} claim(s) of its own draft`);
-      }
-      if (report.stats.unsupportedTotal !== 0 || report.stats.citationResolveRatio !== 1) {
-        failures.push(
-          `${sample.id}: the gate resolved ${String(report.stats.citationResolveRatio)} of its citations and refused ${String(report.stats.unsupportedTotal)}`,
-        );
       }
       if (sample.degraded.length > 0) {
         failures.push(`${sample.id}: a recorded run degraded — [${sample.degraded.join(", ")}]`);
@@ -107,6 +116,48 @@ describe("the report suite", () => {
     // way the ticket says it instead of rounding it up to "all".
     expect(succeeded / set.questions.length).toBeGreaterThanOrEqual(0.95);
     expect(failures).toEqual([]);
+  });
+
+  it("publishes no claim the evidence did not hold, on any of the ten", () => {
+    const failures: string[] = [];
+
+    for (const { sample } of ran) {
+      const verdict = verdictOf(sample);
+
+      if (sample.report === null) {
+        failures.push(`${sample.id}: no report was published, so nothing was held`);
+        continue;
+      }
+
+      // A refusal is a claim the gate wrote down and then took back; the report's own
+      // count and the list it carries have to agree, or one of the two is lying about
+      // the other and the ratio below is a number nobody can check.
+      if (sample.report.unsupported.length !== verdict.refused) {
+        failures.push(
+          `${sample.id}: ${String(sample.report.unsupported.length)} refusal(s) on the list, ${String(verdict.refused)} in its stats`,
+        );
+      }
+
+      // AC ③, the red side: a line per refused claim, naming the question, the
+      // sentence, the heading and the reason code, so a log alone finds the claim.
+      for (const line of refusalLinesOf(sample)) {
+        process.stdout.write(`${line}\n`);
+        failures.push(line);
+      }
+
+      if (verdict.ratio < RESOLVE_FLOOR) {
+        failures.push(
+          `${sample.id}: ${percentOf(verdict.ratio)} of its citations resolved, under the ${percentOf(RESOLVE_FLOOR)} floor`,
+        );
+      }
+    }
+
+    // One line for the ten, printed pass or fail: the product indicator the ticket
+    // names, so a green run still says what the set measured.
+    process.stdout.write(`${setLine(samples())}\n`);
+
+    expect(failures).toEqual([]);
+    expect(pooledRatioOf(samples())).toBeGreaterThanOrEqual(RESOLVE_FLOOR);
   });
 
   it("charges each run from the repository's price list, inside the ceiling", () => {
