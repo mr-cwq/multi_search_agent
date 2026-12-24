@@ -17,7 +17,7 @@ _Avoid_: Log entry, Audit row, Message
 _Avoid_: Phase, Milestone, Sprint
 
 **Gate**:
-一个 Stage 的出口，是一条命令，也是该 Stage 验收标准的唯一定义。闸门由 `scripts/gate-steps.json` 声明（`extends` 继承上一道、`insertBefore` 定插入位置、`requires` 声明必需的环境变量），`scripts/gate.mjs <gate>` 展开成按序步骤逐条执行。缺少 `requires` 里的变量时闸门在第一步之前以退出码 2 结束并指名缺什么——不跳过、不报绿。`gate:s1` 是无密钥的（eval 全靠 Cassette 回放），`gate:s1:live` 需要 key 且走真网络。
+一个 Stage 的出口，是一条命令，也是该 Stage 验收标准的唯一定义。闸门由 `scripts/gate-steps.json` 声明（`extends` 继承上一道、`insertBefore` 定插入位置、`requires` 声明必需的环境变量），`scripts/gate.mjs <gate>` 展开成按序步骤逐条执行。缺少 `requires` 里的变量时闸门在第一步之前以退出码 2 结束并指名缺什么——不跳过、不报绿。`gate:s1` 是无密钥的（eval 全靠 Cassette 回放），`gate:s2` 是 S1 再加 `run` 与 `report` 两步；`gate:s1:live` 与 `gate:s2:live` 需要 key 且走真网络。
 _Avoid_: Pipeline, Check, Script, Test suite
 
 **Live**:
@@ -224,3 +224,11 @@ _Avoid_: Integration test, E2E, Smoke test
 **Search Endpoint**:
 搜索适配器实际拨的 URL，来自 `MSA_SEARCH_ENDPOINT`，缺省是 provider 自己的地址。它是**部署形态**而不是开关：代理、内网镜像、夹具站点都只改这一个变量，代码里没有分支。页面地址不在此列——那是搜索结果给的，仍然要过 SSRF 与 robots。
 _Avoid_: Base URL, Proxy flag, API host
+
+**Report Suite**:
+S2 的第四套测试（`report/`，`pnpm test:report`）：把 Regression Set 的十道题经 Plan → 一轮 Retrieve → Synthesize 跑成 Draft Report，模型是 Scripted LLM，页面来自 Cassette，零密钥零 socket。判四件事——成稿率（≥ 95%）、单 Run 成本（按价目表 ≤ $0.30，并核对元数据里的 `pricingVersion` 与分段 usage）、虚拟时长 p95 ≤ 180 s、墙钟 p95 ≤ 20 s，两个时长都把全部样本打进日志。`run/` 问「有故障时还收不收得住」，它问「没人捣乱时还交不交得出成品」，`pnpm test` 问「每个单元还成不成立」。
+_Avoid_: E2E report test, Smoke report, Full run test
+
+**Virtual Duration**:
+Report Suite 里假时钟读出的时长：每次模型调用记 2 s、每页抓取记 0.8 s、每次退避记它自己的延迟，从不真的等待。它度量「一次 Run 允许多少次外部交互」，是 180 s 这类对真实网络的 SLA 唯一能被断言的地方；墙钟只负责抓「管线里塞了真实阻塞」。两者进同一份日志，红了就知道该看哪一个（ADR-0014）。
+_Avoid_: Fake time, Simulated latency, Mock clock time

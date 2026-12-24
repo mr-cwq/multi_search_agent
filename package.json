@@ -15,6 +15,8 @@
     "test:coverage": "vitest run --exclude \"test/guards/**\" --coverage",
     "test:eval": "vitest run --config vitest.eval.config.ts",
     "test:run": "vitest run --config vitest.run.config.ts",
+    "test:report": "vitest run --config vitest.report.config.ts",
+    "test:report:live": "vitest run --config vitest.report-live.config.ts",
     "test:live": "vitest run --config vitest.live.config.ts",
     "eval:seed": "vitest run --config vitest.seed.config.ts",
     "negative": "vitest run test/guards",
@@ -22,6 +24,8 @@
     "gate:s0": "node scripts/gate.mjs gate:s0",
     "gate:s1": "node scripts/gate.mjs gate:s1",
     "gate:s1:live": "node scripts/gate.mjs gate:s1:live",
+    "gate:s2": "node scripts/gate.mjs gate:s2",
+    "gate:s2:live": "node scripts/gate.mjs gate:s2:live",
     "msa": "node apps/cli/dist/index.js"
   },
   "devDependencies": {

@@ -88,24 +88,29 @@ const NIGHTLY = readText(".github/workflows/nightly.yml");
 
 /**
  * The gate is only worth trusting if the places that describe it cannot drift: the
- * steps file, the package scripts it names, the workflow that runs it nightly, and
- * the runner that flattens the chains. These cases are the glue between them.
+ * steps file, the package scripts it names, the workflow that runs it in CI, the
+ * workflow that runs it nightly, and the runner that flattens the chains. These
+ * cases are the glue between them.
  *
  * `gate:s1` is the S1 exit: everything S0 checked, plus the regression set and the
- * latency floor. `gate:s1:live` adds the two assertions a replay cannot decide and
- * therefore needs a key — it says so, and it refuses to run without one.
+ * latency floor. `gate:s2` is the S2 exit and adds the two suites S2 built — the
+ * orchestration loop and ten questions all the way to a report. The two `:live`
+ * gates add the assertions a replay cannot decide and therefore say they need a
+ * key, and refuse to run without one.
  */
-describe("the S1 gate", () => {
-  it("is reachable as the one command the ticket promises", () => {
+describe("the stage gates", () => {
+  it("is reachable as the one command each ticket promises", () => {
     expect(scripts()["gate:s0"]).toBe("node scripts/gate.mjs gate:s0");
     expect(scripts()["gate:s1"]).toBe("node scripts/gate.mjs gate:s1");
     expect(scripts()["gate:s1:live"]).toBe("node scripts/gate.mjs gate:s1:live");
+    expect(scripts()["gate:s2"]).toBe("node scripts/gate.mjs gate:s2");
+    expect(scripts()["gate:s2:live"]).toBe("node scripts/gate.mjs gate:s2:live");
   });
 
   it("names every gate the runner can be asked for", () => {
     const declared = gates().map((candidate) => candidate.gate);
 
-    expect(declared).toEqual(["gate:s0", "gate:s1", "gate:s1:live"]);
+    expect(declared).toEqual(["gate:s0", "gate:s1", "gate:s1:live", "gate:s2", "gate:s2:live"]);
 
     for (const name of declared) {
       expect(scripts()[name], `${name} has no package script`).toBe(`node scripts/gate.mjs ${name}`);
@@ -155,6 +160,24 @@ describe("the S1 gate", () => {
     expect(names.indexOf("build")).toBeLessThan(names.indexOf("test"));
     expect(names.indexOf("build")).toBeLessThan(names.indexOf("eval"));
     expect(names.indexOf("build")).toBeLessThan(names.indexOf("negative"));
+    // The run suite's kill case spawns a child that imports `packages/core/dist`.
+    expect(resolve("gate:s2").names.indexOf("build")).toBeLessThan(resolve("gate:s2").names.indexOf("run"));
+  });
+
+  it("adds S2's two suites in order, before the audit and after everything they rely on", () => {
+    expect(gate("gate:s2").extends).toBe("gate:s1");
+    expect(resolve("gate:s2").names).toEqual([
+      "lint",
+      "typecheck",
+      "build",
+      "test",
+      "negative",
+      "eval",
+      "run",
+      "report",
+      "audit",
+    ]);
+    expect(resolve("gate:s2").requires).toEqual([]);
   });
 
   it("adds the live suite only to the gate that declares the key it needs", () => {
@@ -181,28 +204,89 @@ describe("the S1 gate", () => {
     expect(readText("vitest.live.config.ts")).toContain('include: ["eval/live.test.ts"]');
   });
 
+  it("adds the live report step only to the gate that declares the keys it needs", () => {
+    expect(resolve("gate:s2").requires).toEqual([]);
+    expect(resolve("gate:s2:live").requires).toEqual(["MSA_API_KEY", "MSA_LLM_API_KEY"]);
+    expect(resolve("gate:s2").names).not.toContain("report:live");
+    expect(resolve("gate:s2:live").names).toContain("report:live");
+    expect(resolve("gate:s2:live").names.indexOf("report:live")).toBeLessThan(
+      resolve("gate:s2:live").names.indexOf("audit"),
+    );
+    expect(scripts()["test:report:live"]).toContain("vitest.report-live.config.ts");
+  });
+
+  it("requires every secret the live report suite reads, not just the search key", () => {
+    // The suite is the only one that needs both: the search key finds the pages and
+    // the model key pays for the calls. `requires` is the preflight, so a secret the
+    // suite reads but the gate does not declare is a run that dies at the first model
+    // call — or, worse, one that borrows a key of the wrong kind and passes.
+    const suite = readText("report/live.test.ts");
+    const required = resolve("gate:s2:live").requires;
+
+    for (const variable of ["MSA_API_KEY", "MSA_LLM_API_KEY"]) {
+      expect(suite, `the live report suite must read ${variable}`).toContain(variable);
+      expect(required, `gate:s2:live must declare ${variable}`).toContain(variable);
+    }
+
+    // And the search key alone must not be what the model is handed: the adapter is
+    // configured from the model's own key.
+    expect(suite).toMatch(/llmApiKey:\s*model\b/);
+  });
+
+  it("keeps the live report suite out of the keyless report run", () => {
+    const reportConfig = readText("vitest.report.config.ts");
+
+    // The same pair the eval keeps: the keyless config names the live file in
+    // `exclude`, and the live config includes nothing else. Either one drifting
+    // makes `gate:s2` need a provider key.
+    expect(reportConfig).toContain("report/live.test.ts");
+    expect(readText("vitest.report-live.config.ts")).toContain('include: ["report/live.test.ts"]');
+  });
+
   it("is what CI runs, on both operating systems", () => {
-    expect(CI).toMatch(/run: pnpm gate:s1\b/);
-    expect(CI).not.toMatch(/run: pnpm gate:s1:live/);
+    expect(CI).toMatch(/run: pnpm gate:s2\b/);
+    expect(CI).not.toMatch(/run: pnpm gate:s2:live/);
     expect(CI).toContain("ubuntu-latest");
     expect(CI).toContain("windows-latest");
   });
 
   it("is not bypassed by a workflow that re-lists the steps", () => {
-    const bypassed = ["lint", "typecheck", "build", "test", "negative", "audit", "eval", "live"].filter(
-      (script) => new RegExp(`run: pnpm ${script}\\s*$`, "m").test(CI),
-    );
+    const bypassed = [
+      "lint",
+      "typecheck",
+      "build",
+      "test",
+      "test:coverage",
+      "test:eval",
+      "test:run",
+      "test:report",
+      "test:report:live",
+      "test:live",
+      "negative",
+      "audit",
+      "eval",
+      "live",
+      "run",
+      "report",
+    ].filter((script) => new RegExp(`run: pnpm ${script}\\s*$`, "m").test(`${CI}\n${NIGHTLY}`));
 
-    expect(bypassed, "CI must call the gate, not repeat its steps").toEqual([]);
+    expect(bypassed, "the workflows must call the gate, not repeat its steps").toEqual([]);
   });
 
-  it("runs the live gate nightly with the key from a secret", () => {
+  it("runs both live gates nightly, each job with the key from a secret", () => {
     expect(NIGHTLY).toMatch(/run: pnpm gate:s1:live\b/);
+    expect(NIGHTLY).toMatch(/run: pnpm gate:s2:live\b/);
     expect(NIGHTLY).toMatch(/^on:\n(?:.*\n)*?\s+schedule:/m);
     expect(NIGHTLY).toMatch(/cron: "\d+ \d+ \* \* \*"/);
-    // The key arrives from the repository secret and reaches the step as an env var,
-    // which is the only name `scripts/gate.mjs` looks for.
-    expect(NIGHTLY).toMatch(/MSA_API_KEY:\s*\$\{\{\s*secrets\.MSA_API_KEY\s*\}\}/);
+    // Two jobs, because a model that stops following the citation rule and a page
+    // that stops being readable are different failures; one red must not hide the
+    // other.
+    expect(NIGHTLY.match(/^\s{2}[a-z-]+:\n\s{4}name:/gm) ?? []).toHaveLength(2);
+    // The keys arrive from repository secrets and reach the step as env vars, which
+    // are the only names `scripts/gate.mjs` looks for. The search key is in both jobs
+    // (both retrieve); the model key only in the one that spends tokens.
+    expect(NIGHTLY.match(/MSA_API_KEY:\s*\$\{\{\s*secrets\.MSA_API_KEY\s*\}\}/g) ?? []).toHaveLength(2);
+    expect(NIGHTLY.match(/MSA_LLM_API_KEY:\s*\$\{\{\s*secrets\.MSA_LLM_API_KEY\s*\}\}/g) ?? []).toHaveLength(1);
     expect(NIGHTLY, "the nightly must not be able to pass without a key").not.toMatch(/^\s+if:/m);
   });
 

@@ -65,6 +65,38 @@
           ]
         }
       }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=%E4%B8%AD%E6%96%87+%E4%BA%8C%E5%85%83%E5%88%87%E5%88%86+%E5%80%92%E6%8E%92%E7%B4%A2%E5%BC%95&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/zh-fenci",
+              "title": "中文检索为什么要按字符切分，而不是按词",
+              "description": "按词切分看起来是天经地义的做法：把句子切成词，用词建索引，和英文一模一样。问题在于中文没有空格，切词本身就是一个需要判断的步骤，而任何切词器都会在某些句子上给出与另一个切词器不同的答案。索引按一种切法建立、查询按另一种切法切分，就会出现\"库里明明有这句话却搜不到\"的情况，而且这种失败是静默的：召回率下降，报错为零。"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-fts5",
+              "title": "How FTS5 ranks a match, and why the default order surprises people",
+              "description": "FTS5 is a virtual table, and every query against it is answered from an inverted index whose keys are tokens and whose values are posting lists of row ids and p",
+              "page_age": "2026-12-08T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/zh-zhengju",
+              "title": "证据为什么要逐字落在原文的偏移上",
+              "description": "一条\"证据\"如果只是屏幕上的一句话，它就退化成了一条引用：读者无法判断它是原文、是概括，还是模型顺手写下的。把证据定义成原文的一段切片，并同时记下它在这份正文里的起始偏移，复核就变成一个可以机械执行的检查——取文档正文，从偏移处截取同样长度的字符串，与证据逐字比对，相等即成立。这条检查不需要模型、不需要网络，也不依赖当"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            }
+          ]
+        }
+      }
     }
   ]
 }

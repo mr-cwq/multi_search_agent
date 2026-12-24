@@ -59,6 +59,37 @@
           "why": "the same floors against the live web, plus the run-to-run overlap a replay cannot decide"
         }
       ]
+    },
+    {
+      "gate": "gate:s2",
+      "extends": "gate:s1",
+      "steps": [
+        {
+          "name": "run",
+          "run": "pnpm test:run",
+          "insertBefore": "audit",
+          "why": "the orchestration closed loop — schedule, retry, budget, cancel, kill and resume — on a fake clock"
+        },
+        {
+          "name": "report",
+          "run": "pnpm test:report",
+          "insertBefore": "audit",
+          "why": "ten recorded questions all the way to a draft report, judged on two clocks and the price list"
+        }
+      ]
+    },
+    {
+      "gate": "gate:s2:live",
+      "extends": "gate:s2",
+      "requires": ["MSA_API_KEY", "MSA_LLM_API_KEY"],
+      "steps": [
+        {
+          "name": "report:live",
+          "run": "pnpm test:report:live",
+          "insertBefore": "audit",
+          "why": "a real model writing a real report from the live web, and a bill that is not zero"
+        }
+      ]
     }
   ]
 }

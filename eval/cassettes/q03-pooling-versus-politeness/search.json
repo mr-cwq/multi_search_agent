@@ -69,6 +69,40 @@
           ]
         }
       }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=undici+keep-alive+pool+crawler&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/undici-pool",
+              "title": "A connection pool is a promise about someone else's server",
+              "description": "Reusing connections is the cheapest performance win in a crawler and the easiest way to become a bad citizen. A pooled client keeps a socket open per origin and",
+              "page_age": "2026-12-15T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-wal",
+              "title": "What write-ahead logging actually changes for a reader",
+              "description": "In journal mode a writer takes an exclusive lock for the length of a transaction: readers wait, and a long write is a long outage for everyone else. Write-ahead",
+              "page_age": "2026-11-10T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            }
+          ]
+        }
+      }
     }
   ]
 }

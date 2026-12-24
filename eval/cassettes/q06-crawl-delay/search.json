@@ -67,6 +67,39 @@
           ]
         }
       }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=robots.txt+%E6%8A%93%E5%8F%96%E9%97%B4%E9%9A%94+%E7%BA%A6%E6%9D%9F&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/robots-spec",
+              "title": "robots.txt is a request, not a lock, and crawl-delay is not in the standard",
+              "description": "The file describes what a crawler may fetch, and the only enforcement is the crawler's own agreement to obey it. Longest match wins: a rule for a specific path ",
+              "page_age": "2026-12-17T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/undici-pool",
+              "title": "A connection pool is a promise about someone else's server",
+              "description": "Reusing connections is the cheapest performance win in a crawler and the easiest way to become a bad citizen. A pooled client keeps a socket open per origin and",
+              "page_age": "2026-12-15T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/zh-fenci",
+              "title": "中文检索为什么要按字符切分，而不是按词",
+              "description": "按词切分看起来是天经地义的做法：把句子切成词，用词建索引，和英文一模一样。问题在于中文没有空格，切词本身就是一个需要判断的步骤，而任何切词器都会在某些句子上给出与另一个切词器不同的答案。索引按一种切法建立、查询按另一种切法切分，就会出现\"库里明明有这句话却搜不到\"的情况，而且这种失败是静默的：召回率下降，报错为零。"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-wal",
+              "title": "What write-ahead logging actually changes for a reader",
+              "description": "In journal mode a writer takes an exclusive lock for the length of a transaction: readers wait, and a long write is a long outage for everyone else. Write-ahead",
+              "page_age": "2026-11-10T00:00:00.000Z"
+            }
+          ]
+        }
+      }
     }
   ]
 }

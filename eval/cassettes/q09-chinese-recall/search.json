@@ -67,6 +67,39 @@
           ]
         }
       }
+    },
+    {
+      "url": "https://api.search.brave.com/res/v1/web/search?q=%E4%B8%AD%E6%96%87+%E5%88%86%E8%AF%8D+%E7%B2%92%E5%BA%A6+%E5%8F%AC%E5%9B%9E&count=10",
+      "status": 200,
+      "body": {
+        "web": {
+          "results": [
+            {
+              "url": "http://corpus.eval/p/zh-fenci",
+              "title": "中文检索为什么要按字符切分，而不是按词",
+              "description": "按词切分看起来是天经地义的做法：把句子切成词，用词建索引，和英文一模一样。问题在于中文没有空格，切词本身就是一个需要判断的步骤，而任何切词器都会在某些句子上给出与另一个切词器不同的答案。索引按一种切法建立、查询按另一种切法切分，就会出现\"库里明明有这句话却搜不到\"的情况，而且这种失败是静默的：召回率下降，报错为零。"
+            },
+            {
+              "url": "http://corpus.eval/p/sqlite-fts5",
+              "title": "How FTS5 ranks a match, and why the default order surprises people",
+              "description": "FTS5 is a virtual table, and every query against it is answered from an inverted index whose keys are tokens and whose values are posting lists of row ids and p",
+              "page_age": "2026-12-08T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/undici-pool",
+              "title": "A connection pool is a promise about someone else's server",
+              "description": "Reusing connections is the cheapest performance win in a crawler and the easiest way to become a bad citizen. A pooled client keeps a socket open per origin and",
+              "page_age": "2026-12-15T00:00:00.000Z"
+            },
+            {
+              "url": "http://corpus.eval/p/readability",
+              "title": "How an article extractor decides which part of the page is the article",
+              "description": "The usual approach scores candidate blocks rather than looking for a container with a promising class name. Sentences and commas add to a block's score, links s",
+              "page_age": "2026-11-20T00:00:00.000Z"
+            }
+          ]
+        }
+      }
     }
   ]
 }

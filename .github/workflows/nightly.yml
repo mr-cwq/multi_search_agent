@@ -1,12 +1,18 @@
 name: Nightly live gate
 
-# `gate:s1:live` is the only gate that needs a key and the open web, so it cannot
-# run on a pull request: a fork has no secret, and a red run caused by somebody
-# else's front page would block every merge. Once a night is enough to notice that
-# the floors stopped holding against real pages.
+# The live gates are the only ones that need a key and the open web, so they
+# cannot run on a pull request: a fork has no secret, and a red run caused by
+# somebody else's front page would block every merge. Once a night is enough to
+# notice that the floors stopped holding against real pages.
 #
-# The same rule as CI applies — this workflow calls the gate and does not re-list
-# its steps. test/guards/gate.test.ts holds both workflows to scripts/gate-steps.json.
+# Two jobs, because they answer different questions and fail for different
+# reasons: `live` replays the eval's floors against the open web, and
+# `report-live` drives the whole pipeline with a real model and asserts that a
+# draft report still comes out and the bill is not zero.
+#
+# The same rule as CI applies — these workflows call the gate and do not re-list
+# its steps. test/guards/gate.test.ts holds both workflows to
+# scripts/gate-steps.json.
 
 on:
   schedule:
@@ -42,3 +48,33 @@ jobs:
       - run: pnpm gate:s1:live
         env:
           MSA_API_KEY: ${{ secrets.MSA_API_KEY }}
+
+  # The second job: two questions through the real model and the real web. It is
+  # a separate job on purpose — a model that stops following the citation rule and
+  # a page that stops being readable are different failures, and one red job should
+  # not hide the other.
+  report-live:
+    name: gate:s2:live (ubuntu-latest)
+    runs-on: ubuntu-latest
+    # Six steps of S2 plus two live runs with a real model: generous, because a
+    # timeout here should mean something hung, not that the machine was slow.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # No `if:` on the keys, for the same reason as above: `gate:s2:live` declares
+      # both secrets in `requires` and exits 2 naming the one that is missing, which
+      # is louder than a skipped step that leaves the job green.
+      #
+      # Two secrets, because this job is the only one that drives a model: the search
+      # key finds the pages, `MSA_LLM_API_KEY` pays for the plan and the report. One
+      # standing in for the other would only be caught by whichever provider said no.
+      - run: pnpm gate:s2:live
+        env:
+          MSA_API_KEY: ${{ secrets.MSA_API_KEY }}
+          MSA_LLM_API_KEY: ${{ secrets.MSA_LLM_API_KEY }}
