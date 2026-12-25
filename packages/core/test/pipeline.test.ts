@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, expect, it } from "vitest";
 
 import { createMemoryRunStore } from "../src/adapters/memory/run-store.js";
+import { createLogger } from "../src/adapters/logging/logger.js";
 import { createRunLedger } from "../src/adapters/metrics/run-ledger.js";
 import { cancelRun } from "../src/application/cancel-run.js";
 import { runPipeline } from "../src/application/pipeline.js";
@@ -1162,5 +1163,85 @@ describe("the run's own ledger", () => {
     const events = wired.runs.listEvents(RUN_ID);
     assert.ok(events.ok);
     expect(events.value.some((one) => one.payload.type === "run.metrics")).toBe(false);
+  });
+
+  /**
+   * `step.summary` is a reading of the log written at the scheduler's seam, so the
+   * two things worth proving are that a retried step leaves one line per attempt
+   * (not one per step) and that the identities it carries came from the events
+   * rather than from a second stopwatch.
+   */
+  it("writes exactly one step.summary per attempt, with the code only when it failed", async () => {
+    const lines: string[] = [];
+    const logger = createLogger({ level: "info", sink: { write: (line) => lines.push(line) } });
+
+    const wired = harness(
+      {
+        retrieve: (_round, call) =>
+          call === 1
+            ? ok(retrieved([], { outcome: "failed", code: "E_SEARCH_TIMEOUT" }))
+            : ok(retrieved([{ documentId: "doc_1" }])),
+        roundCostMicroUsd: 250,
+      },
+      CONSTRAINT,
+      { logger },
+    );
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+    assert.ok(outcome.ok);
+
+    const summaries = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((record) => record["msg"] === "step.summary");
+
+    expect(summaries.map((record) => record["kind"])).toEqual([
+      "plan",
+      "retrieve",
+      "retrieve",
+      "synthesize",
+      "support-gate",
+    ]);
+
+    const [, firstRound, secondRound] = summaries;
+    expect(firstRound).toMatchObject({ round: 1, outcome: "failed", attempts: 1, code: "E_SEARCH_TIMEOUT" });
+    expect(secondRound).toMatchObject({ round: 1, outcome: "succeeded", attempts: 2, microUsd: 250 });
+    expect("code" in (secondRound ?? {})).toBe(false);
+
+    // The spent number is the one the step's own `step.ended` carries.
+    const events = wired.runs.listEvents(RUN_ID);
+    assert.ok(events.ok);
+    const spent = events.value.flatMap((event) =>
+      event.payload.type === "step.ended" && event.payload.usage !== undefined
+        ? [event.payload.usage.microUsd]
+        : [],
+    );
+    expect(spent).toContain(250);
+    expect(secondRound?.["microUsd"]).toBe(250);
+
+    // Every line knows its step, and the run id travels on it like every other line.
+    expect(firstRound?.["step_id"]).toBe("retrieve-r1");
+    expect(firstRound?.["run_id"]).toBe(RUN_ID);
+  });
+
+  it("still writes a line when the step never recorded an attempt", async () => {
+    const lines: string[] = [];
+    const logger = createLogger({ level: "info", sink: { write: (line) => lines.push(line) } });
+    const wired = harness({}, CONSTRAINT, { logger });
+
+    const outcome = await runPipeline(RUN_ID, {
+      ...wired.deps,
+      steps: {
+        ...wired.deps.steps,
+        plan: () => Promise.resolve(err(appError("E_STORE_BUSY", "the log refused the step"))),
+      },
+    });
+
+    assert.ok(!outcome.ok);
+    const summaries = lines
+      .map((line) => JSON.parse(line) as Record<string, unknown>)
+      .filter((record) => record["msg"] === "step.summary");
+
+    expect(summaries).toHaveLength(1);
+    expect(summaries[0]).toMatchObject({ kind: "plan", outcome: "failed", code: "E_STORE_BUSY" });
   });
 });

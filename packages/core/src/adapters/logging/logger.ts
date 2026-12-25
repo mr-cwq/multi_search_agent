@@ -2,31 +2,18 @@ import { pino } from "pino";
 import type { Logger as PinoLogger } from "pino";
 
 import type { LogLevel } from "../../contracts/config.js";
+import type { AppErrorCode } from "../../domain/errors.js";
+import type { LogContext, Logger, LogSink } from "../../ports/logger.js";
 
 import { scrub, scrubText } from "./redact.js";
 
-export interface LogSink {
-  write(line: string): void;
-}
-
-export interface LogContext {
-  readonly runId?: string;
-  readonly stepId?: string;
-}
+export type { LogContext, Logger, LogSink } from "../../ports/logger.js";
 
 export interface LoggerOptions {
   readonly level: LogLevel;
   readonly sink: LogSink;
   /** Called when the sink refuses a line; the default shouts on stderr. */
   readonly onWriteFailure?: (error: unknown) => void;
-}
-
-export interface Logger {
-  child(context: LogContext): Logger;
-  debug(msg: string, fields?: Readonly<Record<string, unknown>>): void;
-  info(msg: string, fields?: Readonly<Record<string, unknown>>): void;
-  warn(msg: string, fields?: Readonly<Record<string, unknown>>): void;
-  error(msg: string, fields?: Readonly<Record<string, unknown>>): void;
 }
 
 /** The correlation ids travel on every line, null when there is no run yet. */
@@ -101,8 +88,10 @@ function wrap(instance: PinoLogger, context: WireContext): Logger {
     warn: (msg, fields) => {
       emit("warn", msg, fields);
     },
-    error: (msg, fields) => {
-      emit("error", msg, fields);
+    // The code is written beside the message rather than folded into it, so a
+    // reader can filter on `code` and a guard can grep for it.
+    fail: (code: AppErrorCode, msg: string, fields) => {
+      emit("error", msg, { ...fields, code });
     },
   };
 }

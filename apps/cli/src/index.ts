@@ -538,6 +538,7 @@ async function driveRun(params: DriveParams): Promise<number> {
       signal: controller.signal,
       ledger: createRunLedger({ registry }),
       telemetry,
+      logger,
     });
   } finally {
     clearInterval(heartbeat);

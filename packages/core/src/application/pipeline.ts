@@ -20,6 +20,7 @@ import { stepRetriedEventId } from "../domain/step-key.js";
 import { isTerminalStatus } from "../domain/status.js";
 import type { RunStatus } from "../domain/status.js";
 import type { Clock } from "../ports/clock.js";
+import type { Logger } from "../ports/logger.js";
 import type { RunLedgerPort } from "../ports/run-ledger.js";
 import type { RunStore } from "../ports/run-store.js";
 import type { Telemetry } from "../ports/telemetry.js";
@@ -30,6 +31,8 @@ import { DEFAULT_RETRY } from "./retry.js";
 import type { RetryPolicy } from "./retry.js";
 import { usageOf } from "./run-usage.js";
 import type { Semaphore } from "./semaphore.js";
+import { STEP_SUMMARY_MESSAGE, stepSummaryOf } from "./step-summary.js";
+import type { StepSummarySeed } from "./step-summary.js";
 
 /**
  * The scheduler: the four things ADR-0006 says a scheduler does — parallel,
@@ -102,6 +105,12 @@ export interface PipelineDeps {
    * where the four wrappers are the identity and a span costs nothing (ADR-0024).
    */
   readonly telemetry?: Telemetry | undefined;
+  /**
+   * Where a step's one line goes. The line is a reading of the log, written at the
+   * seam both the CLI and the API drive a run through, so the two cannot drift
+   * into different summaries of the same attempt.
+   */
+  readonly logger?: Logger | undefined;
 }
 
 export interface PipelineOutcome {
@@ -353,13 +362,79 @@ async function drivePipeline(
   const attempt = <T>(call: () => Promise<Result<T, AppError>>, spendsModel: boolean): Promise<Result<T, AppError>> =>
     spendsModel ? underSlot(deps.llmSlots, call, signal) : call();
 
+  /**
+   * One line per attempt, read back out of the log the runner just wrote.
+   *
+   * The fallback clock is only used when there is no `step.ended` to measure — a
+   * store failure or a cancel — and even then the line still carries the code,
+   * because "a failure says why" is the one field a reader may not be asked to
+   * infer.
+   */
+  const logStep = <T extends StepCall>(
+    seed: StepSummarySeed,
+    answered: Result<T, AppError>,
+    beganAt: number,
+  ): void => {
+    const logger = deps.logger;
+    if (logger === undefined) {
+      return;
+    }
+
+    // The line names its run itself, so a caller that hands in a bare logger gets
+    // the same attribution the CLI's run-scoped child would give it.
+    const runLogger = logger.child({ runId });
+
+    const elapsed = Math.max(deps.clock.now() - beganAt, 0);
+    const events = deps.runs.listEvents(runId);
+    const recorded = events.ok ? events.value : [];
+
+    if (!answered.ok) {
+      // No step id came back, so there is no event to read: the attempt began and
+      // the call did not return a step, which is one attempt by definition.
+      runLogger.info(STEP_SUMMARY_MESSAGE, {
+        ...seed,
+        outcome: "failed",
+        attempts: 1,
+        ms: elapsed,
+        microUsd: 0,
+        code: answered.error.code,
+      });
+
+      return;
+    }
+
+    const { stepId } = answered.value;
+    const summary = stepSummaryOf(recorded, stepId, seed, {
+      attempts: answered.value.attempts,
+      ms: elapsed,
+      code: answered.value.code ?? undefined,
+    });
+
+    runLogger.child({ stepId }).info(STEP_SUMMARY_MESSAGE, { ...summary });
+  };
+
+  /** One attempt that is never retried (the gate judges, it does not try again). */
+  const audited = async <T extends StepCall>(
+    call: () => Promise<Result<T, AppError>>,
+    seed: StepSummarySeed,
+  ): Promise<Result<T, AppError>> => {
+    const beganAt = deps.clock.now();
+    const answered = await call();
+    logStep(seed, answered, beganAt);
+
+    return answered;
+  };
+
   const retrying = async <T extends StepCall>(
     call: () => Promise<Result<T, AppError>>,
+    seed: StepSummarySeed,
   ): Promise<Result<T, AppError>> => {
     let retried = 0;
 
     for (;;) {
+      const beganAt = deps.clock.now();
       const attempted = await call();
+      logStep(seed, attempted, beganAt);
       if (!attempted.ok) {
         return attempted;
       }
@@ -419,8 +494,9 @@ async function drivePipeline(
   let ledger = opened.value;
 
   // ── plan ────────────────────────────────────────────────────────────────────
-  const planned = await retrying(() =>
-    attempt(() => deps.steps.plan({ runId, question: run.question, signal }), true),
+  const planned = await retrying(
+    () => attempt(() => deps.steps.plan({ runId, question: run.question, signal }), true),
+    { kind: "plan", round: null },
   );
   if (!planned.ok) {
     return fail(planned);
@@ -503,12 +579,14 @@ async function drivePipeline(
       sent = sent.slice(0, sending.value.queries);
     }
 
-    const retrieved = await retrying(() =>
-      attempt(
-        () => deps.steps.retrieve({ runId, round, queries: sent, upstreamHash, signal }),
-        // A round fetches; it does not talk to the model, so it holds no model slot.
-        false,
-      ),
+    const retrieved = await retrying(
+      () =>
+        attempt(
+          () => deps.steps.retrieve({ runId, round, queries: sent, upstreamHash, signal }),
+          // A round fetches; it does not talk to the model, so it holds no model slot.
+          false,
+        ),
+      { kind: "retrieve", round },
     );
     if (!retrieved.ok) {
       return retrieved;
@@ -567,20 +645,22 @@ async function drivePipeline(
       return payForReport;
     }
 
-    const synthesized = await retrying(() =>
-      attempt(
-        () =>
-          deps.steps.synthesize({
-            runId,
-            round: covered,
-            pass,
-            outline: plan.outline,
-            upstreamHash,
-            affordable: payForReport.value.kind === "proceed",
-            signal,
-          }),
-        true,
-      ),
+    const synthesized = await retrying(
+      () =>
+        attempt(
+          () =>
+            deps.steps.synthesize({
+              runId,
+              round: covered,
+              pass,
+              outline: plan.outline,
+              upstreamHash,
+              affordable: payForReport.value.kind === "proceed",
+              signal,
+            }),
+          true,
+        ),
+      { kind: "synthesize", round: covered },
     );
     if (!synthesized.ok) {
       return synthesized;
@@ -618,6 +698,10 @@ async function drivePipeline(
       return ok({ kind: "no_draft", ledger });
     }
 
+    // Captured here because the closure below is where the narrowing would be lost:
+    // the gate is judged on the draft that was just written, not on a re-read.
+    const draftHash = synthesized.value.outputHash;
+
     if (aborted(signal)) {
       // The operator asked the run to stop while the draft was being written. The
       // draft is history now, and history is not judged on the operator's behalf:
@@ -630,12 +714,16 @@ async function drivePipeline(
     // ── the gate ────────────────────────────────────────────────────────────────
     // No model, no network, no money: the gate reads two local stores, so it holds
     // no slot and it cannot overrun a budget that was already settled above.
-    const verified = await deps.steps.verify({
-      runId,
-      upstreamHash: synthesized.value.outputHash,
-      pass,
-      round: covered,
-    });
+    const verified = await audited(
+      () =>
+        deps.steps.verify({
+          runId,
+          upstreamHash: draftHash,
+          pass,
+          round: covered,
+        }),
+      { kind: "support-gate", round: covered },
+    );
     if (!verified.ok) {
       return verified;
     }

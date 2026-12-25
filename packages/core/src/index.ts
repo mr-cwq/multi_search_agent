@@ -35,6 +35,7 @@ export * from "./ports/step-output-store.js";
 export * from "./ports/run-ledger.js";
 export * from "./ports/metrics-source.js";
 export * from "./ports/telemetry.js";
+export * from "./ports/logger.js";
 export * from "./ports/query-rewriter.js";
 export * from "./ports/search.js";
 export * from "./ports/extract.js";

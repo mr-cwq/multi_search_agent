@@ -96,7 +96,7 @@ describe("secret redaction", () => {
     const logger = createLogger({ level: "info", sink: collected.sink });
     const failure = new Error("upstream said Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature");
 
-    logger.error("request failed", {
+    logger.fail("E_FETCH_FAILED", "request failed", {
       request: { headers: { authorization: "Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature" } },
       attempts: ["sk-live-abcdef123456", { nested: "ghp_0123456789abcdefghijklmnop" }],
       error: failure,
