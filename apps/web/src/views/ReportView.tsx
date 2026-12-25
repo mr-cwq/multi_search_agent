@@ -1,4 +1,4 @@
-import type { Report } from "@msa/core/browser";
+import type { Report, UnsupportedReason } from "@msa/core/browser";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 
@@ -99,6 +99,92 @@ function reachableText(reachable: boolean | null): string {
   return reachable ? "探活通过" : "探活失败：这一页已经取不到了";
 }
 
+/**
+ * Which side of the pipeline a refusal blames.
+ *
+ * `no_citation` and `missing_evidence` are the model's: it wrote a sentence and did
+ * not (or could not) point at anything the store holds. `offset_mismatch` and
+ * `source_gone` are the library's: the evidence was cited, and the store disagrees
+ * about where it is or whether it still exists. The two families get two colours
+ * because they ask for two different repairs — a better synthesis, or a refetch —
+ * and a page that painted all four red would be telling a reader to do one thing.
+ */
+const MODEL_SIDE_REASONS: ReadonlySet<UnsupportedReason> = new Set(["no_citation", "missing_evidence"]);
+
+/**
+ * A `Record` over the union, so a fifth reason is a compile error here: a code the
+ * page does not have a sentence for is a code the page cannot explain.
+ */
+const REASON_TEXT: Readonly<Record<UnsupportedReason, string>> = {
+  no_citation: "没给出来处",
+  missing_evidence: "引的证据不在库里",
+  offset_mismatch: "引的位置对不上库里的记录",
+  source_gone: "引的页面已经不在库里了",
+};
+
+/**
+ * The refusals, as a banner above the supported text rather than a footnote below it.
+ *
+ * A report is read for its claims; the claims that were cut are the reason to trust
+ * the rest, and burying them under the references would be the one thing this stage
+ * exists to prevent — a reader who never learns that four sentences were dropped is
+ * reading a report that only claims to be gated.
+ *
+ * Collapsed by default: the count is the fact, the list is the diagnosis.
+ */
+function Refusals({ report }: { readonly report: Report }): ReactElement | null {
+  const [expanded, setExpanded] = useState(false);
+  const count = report.unsupported.length;
+
+  if (count === 0) {
+    return null;
+  }
+
+  return (
+    <section className={styles.banner} aria-labelledby="refusals-title">
+      <div className={styles.bannerHead}>
+        <h3 id="refusals-title" className={styles.bannerTitle}>
+          {String(count)} 条断言未被支撑
+        </h3>
+        <button
+          type="button"
+          className={styles.toggle}
+          aria-expanded={expanded}
+          aria-controls="refusals-list"
+          onClick={() => {
+            setExpanded((current) => !current);
+          }}
+        >
+          {expanded ? "收起" : `展开这 ${String(count)} 条`}
+        </button>
+      </div>
+
+      {expanded ? (
+        <ul id="refusals-list" className={styles.refusals} aria-label="未被支撑的断言">
+          {report.unsupported.map((refusal, index) => (
+            <li
+              key={`${refusal.section}/${String(index)}`}
+              className={styles.refusal}
+              data-family={MODEL_SIDE_REASONS.has(refusal.reason) ? "model" : "library"}
+            >
+              <p className={styles.refusalText}>{refusal.text}</p>
+              <p className={styles.refusalFacts}>
+                <span className={styles.refusalTag}>
+                  原因：{REASON_TEXT[refusal.reason]}（{refusal.reason}）
+                </span>
+                <span className={styles.refusalTag}>小节：{refusal.section}</span>
+                <span className={styles.refusalTag}>
+                  cites：{refusal.cites.length === 0 ? "无" : refusal.cites.map((n) => `[${String(n)}]`).join(" ")}
+                </span>
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}
+
 function Document({ report }: { readonly report: Report }): ReactElement {
   const [open, setOpen] = useState<number | null>(null);
   /**
@@ -138,6 +224,8 @@ function Document({ report }: { readonly report: Report }): ReactElement {
         <p className={styles.lede}>
           {String(report.stats.claimsTotal)} 条断言立得住，{String(report.stats.unsupportedTotal)} 条没立住。
         </p>
+
+        <Refusals report={report} />
 
         {report.sections.map((section) => (
           <section key={section.title} className={styles.sectionBlock}>

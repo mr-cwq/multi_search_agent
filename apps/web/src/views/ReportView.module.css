@@ -85,8 +85,88 @@
 
 .fact {
   margin: 0;
-  color: var(--tone-muted, #555);
+  opacity: 0.8;
   font-size: 0.85rem;
+}
+
+.banner {
+  display: grid;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--rule);
+  border-left: 3px solid var(--tone-bad);
+  border-radius: 0.25rem;
+  background: var(--wash);
+}
+
+.bannerHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.bannerTitle {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.toggle {
+  background: none;
+  border: 1px solid var(--rule);
+  border-radius: 0.25rem;
+  padding: 0.1rem 0.5rem;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.refusals {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+}
+
+/* Two families, two colours: the model's fault (it gave no citation, or cited
+ * evidence the store does not hold) reads differently from the library's (the
+ * evidence exists but its offset or its page does not). A reader deciding what to
+ * fix is deciding between "ask better" and "fetch again". */
+.refusal {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.4rem 0.6rem;
+  border-left: 3px solid transparent;
+  background: var(--wash);
+}
+
+.refusal[data-family="model"] {
+  border-left-color: var(--tone-bad);
+}
+
+.refusal[data-family="library"] {
+  border-left-color: var(--tone-busy);
+}
+
+.refusalText {
+  margin: 0;
+}
+
+.refusalFacts {
+  margin: 0;
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.refusalTag {
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .badges {
@@ -102,17 +182,17 @@
   border: 1px solid var(--rule, #ddd);
   border-radius: 0.25rem;
   background: none;
-  color: var(--tone-muted, #555);
+  color: var(--tone-busy);
   font-family: inherit;
   cursor: pointer;
 }
 
 .badgeButton[aria-expanded="true"] {
-  border-color: var(--tone-strong, #444);
-  color: var(--tone-strong, #444);
+  border-color: var(--tone-busy);
+  color: var(--tone-busy);
 }
 
 .badgeButton:focus-visible {
-  outline: 2px solid var(--tone-strong, #444);
+  outline: 2px solid var(--tone-busy);
   outline-offset: 2px;
 }
