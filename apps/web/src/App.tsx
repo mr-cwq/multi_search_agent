@@ -3,6 +3,8 @@ import type { ReactElement } from "react";
 import { createClient } from "./api/client";
 import type { Client } from "./api/client";
 import { AppLink } from "./app-link";
+import { browserSource } from "./live/follow";
+import type { LiveSource } from "./live/follow";
 import { parseRoute, routeHref } from "./router";
 import { usePathname } from "./use-route";
 import { RunDetail } from "./views/RunDetail";
@@ -30,9 +32,18 @@ const defaultClient: Client = createClient({
 
 export interface AppProps {
   readonly client?: Client;
+  /**
+   * How the run page opens its stream, passed down rather than reached for.
+   *
+   * The composition root is where a test replaces the socket: a view that called
+   * `new EventSource` itself could only be tested in a browser with a server behind it,
+   * and the three states of the banner would then be three slow integration tests instead
+   * of three assertions.
+   */
+  readonly open?: (url: string) => LiveSource;
 }
 
-export function App({ client = defaultClient }: AppProps): ReactElement {
+export function App({ client = defaultClient, open = browserSource }: AppProps): ReactElement {
   const pathname = usePathname();
   const route = parseRoute(pathname);
 
@@ -54,7 +65,7 @@ export function App({ client = defaultClient }: AppProps): ReactElement {
       </header>
 
       {route.name === "runs" ? <RunsIndex client={client} /> : null}
-      {route.name === "run" ? <RunDetail id={route.id} client={client} /> : null}
+      {route.name === "run" ? <RunDetail id={route.id} client={client} open={open} /> : null}
       {route.name === "report" ? <ReportView id={route.id} client={client} /> : null}
       {route.name === "signals" ? <Signals client={client} /> : null}
       {route.name === "unknown" ? (

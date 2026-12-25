@@ -1,5 +1,5 @@
 import { describeEvent, failuresOf, stepTimingsOf } from "@msa/core/browser";
-import type { RunEvent, Step, StepFailure, StepTiming } from "@msa/core/browser";
+import type { RunEvent, RunStatus, Step, StepFailure, StepTiming } from "@msa/core/browser";
 import { useEffect, useState } from "react";
 import type { ReactElement } from "react";
 
@@ -9,9 +9,12 @@ import { fetchRunDetail } from "../api/run-detail";
 import type { RunDetailBody } from "../api/run-detail";
 import { AppLink } from "../app-link";
 import { formatInstant } from "../format";
+import { browserSource, follow } from "../live/follow";
+import type { LiveSource, LiveView } from "../live/follow";
 import { routeHref } from "../router";
 import { RUN_STATUS_TEXT, RUN_STATUS_TONE } from "../status-text";
 import { FailureNotice } from "./FailureNotice";
+import { LiveBanner } from "./LiveBanner";
 
 import styles from "./RunDetail.module.css";
 
@@ -33,6 +36,12 @@ import styles from "./RunDetail.module.css";
  *
  * What is *not* here is the report: a run's answer, its claims and its citations are S6's
  * page. This one ends at the log.
+ *
+ * The page also listens. After the snapshot lands, `follow` opens the stream at that
+ * cursor and folds every frame through the reducer beside it, so the timeline grows in
+ * place and the banner can say whether this page is still listening (S7). The snapshot is
+ * re-read when a person clicks "reconnect", because a stream that gave up gave up on a
+ * connection, not on the run.
  */
 
 type State =
@@ -40,17 +49,30 @@ type State =
   | { readonly kind: "failed"; readonly failure: Failure }
   | { readonly kind: "detail"; readonly body: RunDetailBody };
 
-export function RunDetail({ id, client }: { readonly id: string; readonly client: Client }): ReactElement {
+export function RunDetail({
+  id,
+  client,
+  open = browserSource,
+}: {
+  readonly id: string;
+  readonly client: Client;
+  /** How the stream is opened. In a page: the browser's `EventSource`. In a test: a fake. */
+  readonly open?: (url: string) => LiveSource;
+}): ReactElement {
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [live, setLive] = useState<LiveView | null>(null);
+  // Bumped by "reconnect": the load effect runs again, and the new snapshot re-opens the
+  // stream at the cursor it arrived with.
+  const [epoch, setEpoch] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    let live = true;
+    let listening = true;
 
     setState({ kind: "loading" });
 
     void fetchRunDetail(client, id, controller.signal).then((loaded) => {
-      if (!live) {
+      if (!listening) {
         return;
       }
 
@@ -58,10 +80,34 @@ export function RunDetail({ id, client }: { readonly id: string; readonly client
     });
 
     return () => {
-      live = false;
+      listening = false;
       controller.abort();
     };
-  }, [client, id]);
+  }, [client, id, epoch]);
+
+  useEffect(() => {
+    if (state.kind !== "detail") {
+      return;
+    }
+
+    // The cursor is the browser's job: `EventSource` sends `Last-Event-ID` by itself on a
+    // reconnect, and the first request reads the whole log — which the reducer then trims
+    // to what the snapshot did not already have. So the URL carries no cursor.
+    const follower = follow({
+      snapshot: { events: state.body.events, lastSeq: state.body.lastSeq },
+      url: () => `/runs/${encodeURIComponent(id)}/events`,
+      open,
+      onChange: setLive,
+    });
+
+    return () => {
+      follower.stop();
+      setLive(null);
+    };
+    // `epoch` is deliberately not a dependency: a reconnect already changes `state` (the
+    // snapshot is re-read), and depending on both opened a third stream in the window
+    // between the bump and the response.
+  }, [state, id, open]);
 
   return (
     <section className={styles.section}>
@@ -80,7 +126,16 @@ export function RunDetail({ id, client }: { readonly id: string; readonly client
         </p>
       ) : null}
       {state.kind === "failed" ? <DetailFailure failure={state.failure} id={id} /> : null}
-      {state.kind === "detail" ? <Detail body={state.body} /> : null}
+      {state.kind === "detail" ? (
+        <Detail
+          body={state.body}
+          live={live}
+          id={id}
+          onReconnect={() => {
+            setEpoch((count) => count + 1);
+          }}
+        />
+      ) : null}
     </section>
   );
 }
@@ -110,22 +165,47 @@ function DetailFailure({ failure, id }: { readonly failure: Failure; readonly id
   return <FailureNotice failure={failure} />;
 }
 
-function Detail({ body }: { readonly body: RunDetailBody }): ReactElement {
-  const { run, steps, events, lastSeq } = body;
+function Detail({
+  body,
+  live,
+  id,
+  onReconnect,
+}: {
+  readonly body: RunDetailBody;
+  readonly live: LiveView | null;
+  readonly id: string;
+  readonly onReconnect: () => void;
+}): ReactElement {
+  // The live timeline wins once it exists: it starts as the snapshot and only ever grows,
+  // so the other two blocks keep reading the same log the rest of the page does.
+  const events = live?.state.events ?? body.events;
+  const lastSeq = live?.state.lastSeen ?? body.lastSeq;
+  const run = body.run;
+  const status = statusOf(events, run.status);
   const instant = formatInstant(run.createdAt);
-  const failures = failuresOf(steps, events);
-  const timings = stepTimingsOf(steps, events);
+  const failures = failuresOf(body.steps, events);
+  const timings = stepTimingsOf(body.steps, events);
 
   return (
     <>
+      {live === null ? null : (
+        <LiveBanner
+          kind={live.status.kind}
+          received={live.status.received}
+          status={status}
+          id={id}
+          onReconnect={onReconnect}
+        />
+      )}
+
       <h3 className={styles.question}>{run.question}</h3>
 
       <dl className={styles.facts}>
         <div className={styles.fact}>
           <dt>状态</dt>
           <dd>
-            <span className={styles.chip} data-tone={RUN_STATUS_TONE[run.status]} data-status={run.status}>
-              {RUN_STATUS_TEXT[run.status]}
+            <span className={styles.chip} data-tone={RUN_STATUS_TONE[status]} data-status={status}>
+              {RUN_STATUS_TEXT[status]}
             </span>
           </dd>
         </div>
@@ -153,11 +233,28 @@ function Detail({ body }: { readonly body: RunDetailBody }): ReactElement {
        * would otherwise scroll past the whole log to find it. */}
       {failures.length > 0 ? <FailureBlock failures={failures} /> : null}
 
-      <StepsTable steps={steps} timings={timings} />
+      <StepsTable steps={body.steps} timings={timings} />
 
       <Timeline events={events} />
     </>
   );
+}
+
+/**
+ * The run's status as the log's last word says it.
+ *
+ * The snapshot's own status is the fallback, not the answer: a run that finishes while the
+ * page is open reports it in a `run.status` event, and a chip that kept saying "进行中"
+ * after the outcome arrived would be the one thing on this page that is out of date.
+ */
+function statusOf(events: readonly RunEvent[], fallback: RunStatus): RunStatus {
+  for (const event of [...events].reverse()) {
+    if (event.payload.type === "run.status") {
+      return event.payload.status;
+    }
+  }
+
+  return fallback;
 }
 
 function FailureBlock({ failures }: { readonly failures: readonly StepFailure[] }): ReactElement {
@@ -284,7 +381,10 @@ function Timeline({ events }: { readonly events: readonly RunEvent[] }): ReactEl
       {events.length === 0 ? (
         <p className={styles.empty}>这一条 run 的日志是空的。</p>
       ) : (
-        <ol className={styles.lines} aria-label="日志">
+        // `aria-live="off"` is deliberate: the list changes on every frame, and a screen
+        // reader narrating each line would bury the banner — the one thing on this page
+        // worth announcing. S8 re-checks that the attribute is here and there.
+        <ol className={styles.lines} aria-label="日志" aria-live="off">
           {events.map((event) => (
             <li key={event.eventId} className={styles.line} data-seq={event.seq}>
               <code>{describeEvent(event)}</code>

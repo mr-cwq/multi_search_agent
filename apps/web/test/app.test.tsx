@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { App } from "../src/App";
 import { clientAnswering } from "./support/fake-client";
+import { quietSource } from "./support/fake-source";
 
 /**
  * The shell, and the one promise the list makes about addresses: a link to a run can
@@ -54,7 +55,7 @@ describe("the read surface", () => {
   it("answers a pasted /ui/runs/<id> without anyone having clicked through", async () => {
     window.history.replaceState(null, "", "/ui/runs/run_42");
 
-    render(<App client={clientAnswering(DETAIL)} />);
+    render(<App client={clientAnswering(DETAIL)} open={quietSource} />);
 
     expect(await screen.findByText(RUN.question)).toBeDefined();
     // The list is not what answered: the detail page is.

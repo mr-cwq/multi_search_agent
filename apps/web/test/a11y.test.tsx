@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../src/App";
 import { reportDocument } from "./report-fixture";
 import { clientRouting } from "./support/fake-client";
+import { quietSource } from "./support/fake-source";
 
 /**
  * The page, for a reader who is not looking at it.
@@ -71,7 +72,7 @@ const client = clientRouting({
 /** Opens a page and waits until whatever it was reading has arrived. */
 async function open(pathname: string): Promise<void> {
   window.history.replaceState(null, "", pathname);
-  render(<App client={client} />);
+  render(<App client={client} open={quietSource} />);
 
   await waitFor(() => {
     expect(screen.queryAllByText(/正在读/u)).toHaveLength(0);

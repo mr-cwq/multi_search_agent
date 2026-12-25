@@ -1,0 +1,70 @@
+/* The band above a run's facts that says whether this page is still listening.
+ * Three kinds share one block so the page does not jump when the state changes: only
+ * the left edge's colour and the words differ. */
+
+.banner {
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--rule);
+  background: var(--wash);
+  border-radius: 4px;
+}
+
+.banner[data-kind="open"] {
+  border-left-color: var(--tone-busy);
+}
+
+/* A neutral edge for a run that ended without a verdict either way — `degraded`
+ * included. A red edge here would report an expected concession as a fault. */
+.banner[data-kind="closed"] {
+  border-left-color: var(--rule);
+}
+
+.banner[data-kind="closed"][data-tone="good"] {
+  border-left-color: var(--tone-good);
+}
+
+.banner[data-kind="closed"][data-tone="bad"] {
+  border-left-color: var(--tone-bad);
+}
+
+.banner[data-kind="gaveUp"] {
+  border-left-color: var(--tone-bad);
+}
+
+.line {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+  color: var(--tone-busy);
+}
+
+.note {
+  opacity: 0.75;
+}
+
+.reconnect {
+  font: inherit;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--tone-busy);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--tone-busy);
+  cursor: pointer;
+}
+
+.reconnect:focus-visible {
+  outline: 2px solid var(--tone-busy);
+  outline-offset: 2px;
+}
+
+.raw {
+  color: inherit;
+  opacity: 0.8;
+}

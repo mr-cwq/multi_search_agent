@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { RunDetail } from "../src/views/RunDetail";
 import { clientAnswering, clientUnreachable } from "./support/fake-client";
+import { quietSource } from "./support/fake-source";
 
 /**
  * One run, read the way a person reads it: the line for each event, the bar for each
@@ -125,7 +126,7 @@ function bodyOf(run: unknown, steps: readonly unknown[], events: readonly unknow
 describe("the run detail page", () => {
   it("prints the timeline as exactly what `describeEvent` prints, line for line", async () => {
     render(
-      <RunDetail
+      <RunDetail open={quietSource}
         id={RUN.id}
         client={clientAnswering(bodyOf(RUN, [PLAN, RETRIEVE], EVENTS))}
       />,
@@ -144,7 +145,7 @@ describe("the run detail page", () => {
     // A step with no `step.ended` has no duration. Drawing it as a zero-width bar would
     // be a measurement nobody took, so the cell says so and stays empty.
     const { container } = render(
-      <RunDetail id={RUN.id} client={clientAnswering(bodyOf(RUN, [PLAN, RETRIEVE], EVENTS))} />,
+      <RunDetail open={quietSource} id={RUN.id} client={clientAnswering(bodyOf(RUN, [PLAN, RETRIEVE], EVENTS))} />,
     );
 
     await screen.findByText("850 ms");
@@ -158,7 +159,7 @@ describe("the run detail page", () => {
   });
 
   it("shows the failures block with the code each failure ended with", async () => {
-    render(<RunDetail id={RUN.id} client={clientAnswering(bodyOf(FAILED_RUN, [PLAN_FAILED], FAILED_EVENTS))} />);
+    render(<RunDetail open={quietSource} id={RUN.id} client={clientAnswering(bodyOf(FAILED_RUN, [PLAN_FAILED], FAILED_EVENTS))} />);
 
     const block = (await screen.findByText("失败 1 处")).closest("section");
     expect(block).not.toBeNull();
@@ -171,7 +172,7 @@ describe("the run detail page", () => {
 
   it("says `没有这一条` for an id the store does not have, not an internal error", async () => {
     render(
-      <RunDetail
+      <RunDetail open={quietSource}
         id="run_missing"
         client={clientAnswering({ code: "E_STORE_NOT_FOUND", message: "no run run_missing" }, 404)}
       />,
@@ -186,7 +187,7 @@ describe("the run detail page", () => {
   it("still says something for a run that only has its creation event", async () => {
     const created = EVENTS.slice(0, 1);
 
-    render(<RunDetail id={RUN.id} client={clientAnswering(bodyOf(RUN, [], created))} />);
+    render(<RunDetail open={quietSource} id={RUN.id} client={clientAnswering(bodyOf(RUN, [], created))} />);
 
     expect(await screen.findByText(RUN.question)).toBeDefined();
     expect(screen.getByText("这一条 run 还没有任何步骤。")).toBeDefined();
@@ -194,7 +195,7 @@ describe("the run detail page", () => {
   });
 
   it("tells an unreachable API apart from a missing run", async () => {
-    render(<RunDetail id={RUN.id} client={clientUnreachable()} />);
+    render(<RunDetail open={quietSource} id={RUN.id} client={clientUnreachable()} />);
 
     expect((await screen.findByRole("alert")).textContent).toContain("连不上这台机器的 API");
   });
