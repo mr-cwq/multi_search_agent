@@ -208,6 +208,9 @@
   padding: 0;
   list-style: none;
   overflow-x: auto;
+  /* A log grows; this is the box that scrolls instead of the page. */
+  max-height: 22rem;
+  overflow-y: auto;
   border: 1px solid var(--rule);
   background: var(--wash);
 }
@@ -220,6 +223,33 @@
 
 .line + .line {
   border-top: 1px solid var(--rule);
+}
+
+/* A row that arrived while the page was open. `opacity` and `transform` only: an
+ * animation that changed height would move every line below it, and a log that jumps
+ * while being read is worse than a log that appears instantly. */
+.line[data-fresh="true"] {
+  animation: fresh-in 240ms ease-out;
+}
+
+@keyframes fresh-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The reader asked for no motion. The animation keeps its name so the element still
+ * fires `animationend`, and its duration becomes zero, so the row is simply there. */
+@media (prefers-reduced-motion: reduce) {
+  .line[data-fresh="true"] {
+    animation-duration: 0ms;
+  }
 }
 
 .missing {

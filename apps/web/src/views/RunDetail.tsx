@@ -1,6 +1,6 @@
 import { describeEvent, failuresOf, stepTimingsOf } from "@msa/core/browser";
 import type { RunEvent, RunStatus, Step, StepFailure, StepTiming } from "@msa/core/browser";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 
 import type { Client } from "../api/client";
@@ -374,7 +374,49 @@ function share(ms: number, longest: number): number {
   return Math.max((ms / longest) * 100, 2);
 }
 
+/** A reader within this many pixels of the end is at the end. */
+const STICK_SLACK_PX = 8;
+
 function Timeline({ events }: { readonly events: readonly RunEvent[] }): ReactElement {
+  const list = useRef<HTMLOListElement | null>(null);
+  const known = useRef(new Set<number>());
+  // The timeline follows the browser window; a page that jumped to the newest line while
+  // somebody was reading an older one would undo the scroll they just made.
+  const atBottom = useRef(true);
+  // False until the snapshot has been through once: those lines were on the page before
+  // the page was listening, so marking them would claim they arrived while it watched.
+  const mounted = useRef(false);
+  const [fresh, setFresh] = useState<readonly number[]>([]);
+
+  useEffect(() => {
+    const arrived = events.filter((event) => !known.current.has(event.seq)).map((event) => event.seq);
+    for (const event of events) {
+      known.current.add(event.seq);
+    }
+
+    if (!mounted.current) {
+      mounted.current = true;
+
+      return;
+    }
+
+    // The mark comes off when its animation ends. No timer: `animation-duration: 0ms`
+    // still fires `animationend`, so a reduced-motion reader is served by the same path,
+    // and a fallback timer would only decide the mark's lifetime twice — once by the
+    // animation and once by a number that has nothing to do with what the reader saw.
+    setFresh(arrived);
+  }, [events]);
+
+  useEffect(() => {
+    const element = list.current;
+
+    if (element === null || !atBottom.current) {
+      return;
+    }
+
+    element.scrollTop = element.scrollHeight;
+  }, [events]);
+
   return (
     <section className={styles.timeline}>
       <h3 className={styles.subheading}>日志</h3>
@@ -384,9 +426,32 @@ function Timeline({ events }: { readonly events: readonly RunEvent[] }): ReactEl
         // `aria-live="off"` is deliberate: the list changes on every frame, and a screen
         // reader narrating each line would bury the banner — the one thing on this page
         // worth announcing. S8 re-checks that the attribute is here and there.
-        <ol className={styles.lines} aria-label="日志" aria-live="off">
+        <ol
+          ref={list}
+          className={styles.lines}
+          aria-label="日志"
+          aria-live="off"
+          onScroll={() => {
+            const element = list.current;
+
+            if (element !== null) {
+              atBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight <= STICK_SLACK_PX;
+            }
+          }}
+        >
           {events.map((event) => (
-            <li key={event.eventId} className={styles.line} data-seq={event.seq}>
+            <li
+              key={event.eventId}
+              className={styles.line}
+              data-seq={event.seq}
+              {...(fresh.includes(event.seq) ? { "data-fresh": "true" } : {})}
+              onAnimationEnd={() => {
+                // An `animationend` on a row that is not marked is the common case (every
+                // row keeps the handler), so the updater returns the same array when there
+                // is nothing to take off — a new empty array would re-render the whole log.
+                setFresh((current) => (current.includes(event.seq) ? current.filter((seq) => seq !== event.seq) : current));
+              }}
+            >
               <code>{describeEvent(event)}</code>
             </li>
           ))}

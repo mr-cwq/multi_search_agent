@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createClient } from "../src/api/client";
 import { RunDetail } from "../src/views/RunDetail";
 import { fakeSource } from "./support/fake-source";
+import { listening } from "./support/live-page";
 
 /**
  * The banner, and the page's promise that it is still listening.
@@ -110,6 +111,7 @@ function page(
   };
 }
 
+
 function banner(): HTMLElement {
   return screen.getByRole("status");
 }
@@ -120,7 +122,7 @@ describe("open: the page is listening", () => {
 
     render(page([bodyOf(RUN, [CREATED, beat(2)])], bench).element);
 
-    await screen.findByText(RUN.question);
+    await listening(RUN.question);
 
     expect(within(banner()).getByText("已收到 0 条")).toBeTruthy();
     expect(banner().getAttribute("aria-live")).toBe("polite");
@@ -145,7 +147,7 @@ describe("gave up: the page stopped listening", () => {
 
     render(page([bodyOf(RUN, [CREATED])], bench).element);
 
-    await screen.findByText(RUN.question);
+    await listening(RUN.question);
 
     act(() => {
       for (let attempt = 0; attempt < 5; attempt += 1) {
@@ -165,7 +167,7 @@ describe("closed: the run ended", () => {
 
     render(page([bodyOf(RUN, [CREATED])], bench).element);
 
-    await screen.findByText(RUN.question);
+    await listening(RUN.question);
 
     act(() => {
       bench.frame(status(2, "succeeded"));
@@ -187,14 +189,14 @@ describe("closed: the run ended", () => {
     // Both arrive already over, so no stream is opened at all: the snapshot is the
     // evidence that there is nothing left to follow.
     const first = render(page([bodyOf(degraded, [CREATED, status(2, "degraded")])], fakeSource()).element);
-    await screen.findByText(RUN.question);
+    await listening(RUN.question);
 
     const degradedTone = banner().getAttribute("data-tone");
 
     first.unmount();
 
     render(page([bodyOf(failed, [CREATED, status(2, "failed")])], fakeSource()).element);
-    await screen.findByText(RUN.question);
+    await listening(RUN.question);
 
     expect(within(banner()).getByText("已结束：失败")).toBeTruthy();
     // A verdict is not a colour: `degraded` chose a concession, so its edge is neutral —
@@ -221,7 +223,7 @@ describe("reconnect", () => {
 
     render(element);
 
-    await screen.findByText(RUN.question);
+    await listening(RUN.question);
 
     act(() => {
       for (let attempt = 0; attempt < 5; attempt += 1) {
