@@ -132,6 +132,7 @@ jobs:
           # A shell that answers 200 but names nothing under the mount is a shell
           # that loads no JavaScript: the page renders empty and reports healthy.
           grep -q '/ui/assets/' ui.html
+          grep -q 'id="root"' ui.html
           grep -q '<script' ui.html
       - name: the process is not root
         run: test "$(docker inspect --format '{{.Config.User}}' msa-nightly)" = "node"

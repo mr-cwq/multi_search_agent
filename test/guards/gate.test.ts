@@ -514,6 +514,11 @@ describe("the stage gates", () => {
     // composes, so renaming the mount has to move both places.
     expect(dockerJob, "the image job must ask for the page").toContain("http://127.0.0.1:3000/ui");
     expect(dockerJob).toContain("grep -q '/ui/assets/'");
+    // The mount `index.html` the build wrote has to carry, which is what #62's AC
+    // names: a body that reaches the browser but has no place to render into is a
+    // page that loads and then draws nothing.
+    expect(dockerJob).toContain(`grep -q 'id="root"'`);
+    expect(readText("apps/web/index.html")).toContain(`<div id="root"></div>`);
     expect(readText("apps/api/src/ui.ts")).toContain("prefix: `${UI_PREFIX}/assets/`");
     expect(dockerJob, "the image job must not read a secret").not.toMatch(/secrets\./);
     expect(dockerJob, "the image job must not call a gate step").not.toMatch(/pnpm /);
