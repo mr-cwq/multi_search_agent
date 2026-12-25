@@ -132,6 +132,8 @@ jobs:
           # A shell that answers 200 but names nothing under the mount is a shell
           # that loads no JavaScript: the page renders empty and reports healthy.
           grep -q '/ui/assets/' ui.html
+          # And a shell whose scripts all load has to say where to draw: the element
+          # the page mounts into is the one thing React cannot create for itself.
           grep -q 'id="root"' ui.html
           grep -q '<script' ui.html
       - name: the process is not root
