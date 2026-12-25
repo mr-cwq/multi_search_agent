@@ -7,7 +7,9 @@ import {
   EVIDENCE_KEYS,
   RUN_EVENT_TYPES,
   RUN_KEYS,
+  RUN_SNAPSHOT_KEYS,
   STEP_KEYS,
+  RunSnapshotSchema,
   parseCitation,
   parseClaim,
   parseEvidence,
@@ -27,7 +29,10 @@ const validRun = {
 const validStep = {
   id: "step_01",
   runId: "run_01",
-  kind: "search",
+  // `retrieve`, because it is one of `STEP_KINDS`: the fixture is named "valid", and a
+  // kind the enum does not know would make that name a lie the schema tests never
+  // happened to catch.
+  kind: "retrieve",
   inputHash: "sha256:abc",
   status: "pending",
   attempts: 0,
@@ -236,6 +241,45 @@ describe("evidence, claim and citation contracts", () => {
     expect(EVIDENCE_KEYS).toContain("offset");
     expect(CLAIM_KEYS).toContain("text");
     expect(CITATION_KEYS).toContain("evidenceId");
+  });
+});
+
+describe("the run snapshot a browser receives", () => {
+  const validSnapshot = {
+    run: validRun,
+    steps: [validStep],
+    metricsReported: false,
+    lastSeq: 4,
+  };
+
+  it("accepts a run with the steps it has so far", () => {
+    const parsed = RunSnapshotSchema.safeParse(validSnapshot);
+
+    expect(parsed.success).toBe(true);
+  });
+
+  it("is strict, so a field the projection grows later is a loud mismatch", () => {
+    // The list view is the reason this matters: if the projection starts carrying a
+    // cost column, the page must say "this is not the shape I can read" rather than
+    // quietly render a page that lacks a number the server now sends.
+    const parsed = RunSnapshotSchema.safeParse({ ...validSnapshot, costUsd: 0.12 });
+
+    expect(parsed.success).toBe(false);
+  });
+
+  it("refuses a snapshot whose run is missing its question", () => {
+    const withoutQuestion: Record<string, unknown> = { ...validRun };
+    delete withoutQuestion["question"];
+
+    const parsed = RunSnapshotSchema.safeParse({ ...validSnapshot, run: withoutQuestion });
+
+    expect(parsed.success).toBe(false);
+  });
+
+  it("names exactly the four fields the shape has", () => {
+    expect([...RUN_SNAPSHOT_KEYS].sort()).toEqual(
+      ["lastSeq", "metricsReported", "run", "steps"].sort(),
+    );
   });
 });
 

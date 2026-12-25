@@ -62,7 +62,7 @@ export {
 
 /* The schemas. A response is validated with the schema the producing side wrote,
  * which is the only way "every response goes through zod" means anything. */
-export { RunSchema, StepSchema } from "./contracts/run.js";
+export { RunSchema, RunSnapshotSchema, StepSchema } from "./contracts/run.js";
 export { RunEventPayloadSchema } from "./contracts/run-event.js";
 export { CitationSchema, ClaimSchema, ReportAnswerSchema, ReportStatsSchema } from "./contracts/report.js";
 
@@ -77,4 +77,5 @@ export { usageOf } from "./application/run-usage.js";
  * the runtime graph; without them the functions above could not be called from
  * TypeScript at all. */
 export type { RunEvent } from "./domain/run-event.js";
+export type { RunSnapshot } from "./domain/run-event.js";
 export type { Usage } from "./domain/usage.js";

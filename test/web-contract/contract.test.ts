@@ -36,6 +36,7 @@ describe("the browser door is the same objects", () => {
     // Here `toBe` is the assertion: the door re-exports, so the identity is the
     // proof that there is exactly one schema and one `describeEvent` in the build.
     expect(door.RunSchema).toBe(barrel.RunSchema);
+    expect(door.RunSnapshotSchema).toBe(barrel.RunSnapshotSchema);
     expect(door.StepSchema).toBe(barrel.StepSchema);
     expect(door.RunEventPayloadSchema).toBe(barrel.RunEventPayloadSchema);
     expect(door.ReportAnswerSchema).toBe(barrel.ReportAnswerSchema);

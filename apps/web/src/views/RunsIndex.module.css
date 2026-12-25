@@ -1,0 +1,122 @@
+.section {
+  margin-top: 3rem;
+}
+
+.heading {
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.loading {
+  margin: 0;
+  color: var(--ink-faint);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.caption {
+  caption-side: top;
+  padding-bottom: 0.5rem;
+  text-align: left;
+  font-size: 0.8125rem;
+  color: var(--ink-faint);
+}
+
+.table th {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--ink-faint);
+}
+
+.table td {
+  padding: 0.625rem 0.75rem 0.625rem 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+.question {
+  width: 100%;
+}
+
+.time {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  color: var(--ink-soft);
+}
+
+.number {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.chip {
+  display: inline-block;
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.chip[data-tone="good"] {
+  color: var(--tone-good);
+}
+
+.chip[data-tone="busy"] {
+  color: var(--tone-busy);
+}
+
+.chip[data-tone="bad"] {
+  color: var(--tone-bad);
+}
+
+.chip[data-tone="idle"] {
+  color: var(--ink-faint);
+}
+
+.empty {
+  max-width: 44rem;
+  padding: 1.5rem;
+  border: 1px solid var(--rule);
+  background: var(--wash);
+}
+
+.emptyHeading {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.emptyLede {
+  margin: 0 0 0.75rem;
+  color: var(--ink-soft);
+}
+
+.command {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.7;
+  /* One gesture selects the whole block: what "copy this" means for a command. */
+  user-select: all;
+}
+
+.emptyNote {
+  margin: 0.75rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--ink-faint);
+}

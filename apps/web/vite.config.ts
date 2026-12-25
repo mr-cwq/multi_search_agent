@@ -2,18 +2,22 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 /**
- * Two bases on purpose. The build is served under `/ui/` by the API, so its asset
- * URLs must say so; the dev server serves the page at its own root, because there
- * is no API in front of it and pretending otherwise would make `pnpm dev` open a
- * URL that 404s.
+ * One base, in development as well as in the build: `/ui/`.
  *
- * The proxy is the other half of that: in dev the page talks to the same paths it
- * will talk to in production, and they come from `:3000`.
+ * The earlier split (`/` in dev, `/ui/` in build) made `pnpm dev` open an address the
+ * built page never uses, so a deep link like `/ui/runs/<id>` was only ever exercised
+ * against `@fastify/static` — the one environment nobody is sitting in while writing
+ * the link. Serving dev at the same base means the router's `BASE_URL`, the shell's
+ * absolute `/ui/assets/...`, and a pasted link all behave the same in both places.
+ *
+ * The proxy is the other half: the page talks to the same root-relative API paths it
+ * will talk to in production, and they come from `:3000`. `/ui/metrics` is on the list
+ * because it is a JSON endpoint (ADR-0028), not a page.
  */
 const API_ORIGIN = "http://127.0.0.1:3000";
 
-export default defineConfig(({ command }) => ({
-  base: command === "build" ? "/ui/" : "/",
+export default defineConfig({
+  base: "/ui/",
   plugins: [react()],
   build: {
     outDir: "dist",
@@ -31,4 +35,4 @@ export default defineConfig(({ command }) => ({
       "/ui/metrics": API_ORIGIN,
     },
   },
-}));
+});

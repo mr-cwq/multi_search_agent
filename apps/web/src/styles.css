@@ -8,6 +8,12 @@
   --ink-soft: #3f444d;
   --ink-faint: #767d88;
   --paper: #fbfbfc;
+  --wash: #f3f4f6;
+  --rule: #e2e4e9;
+
+  --tone-good: #1f7a4d;
+  --tone-busy: #1f5fa8;
+  --tone-bad: #a33227;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -16,6 +22,12 @@
     --ink-soft: #b3b9c4;
     --ink-faint: #7d848f;
     --paper: #0c0d10;
+    --wash: #16181d;
+    --rule: #262a32;
+
+    --tone-good: #57c08d;
+    --tone-busy: #7aaeea;
+    --tone-bad: #e4796d;
   }
 }
 
