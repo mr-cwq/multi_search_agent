@@ -3,7 +3,11 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: [
-      "apps/*/test/**/*.test.ts",
+      // Named per app rather than `apps/*`: `apps/web` has its own run
+      // (`pnpm web:unit`, happy-dom) and its own config, and a suite that ran in
+      // both would be counted twice and covered by neither.
+      "apps/api/test/**/*.test.ts",
+      "apps/cli/test/**/*.test.ts",
       "packages/*/test/**/*.test.ts",
       "test/guards/**/*.test.ts",
     ],
@@ -32,6 +36,11 @@ export default defineConfig({
       include: ["packages/core/src/**/*.ts"],
       exclude: [
         "packages/core/src/index.ts",
+        // The two doors are re-export lists: there is no branch to cover, and a
+        // percentage over them would measure the size of the export statement.
+        // What they *contain* is `packages/core/test/browser.test.ts` and
+        // `test/web-contract/contract.test.ts`'s business.
+        "packages/core/src/browser.ts",
         // Type declarations only: there is no runtime code to cover.
         "packages/core/src/domain/evidence.ts",
         "**/*.d.ts",

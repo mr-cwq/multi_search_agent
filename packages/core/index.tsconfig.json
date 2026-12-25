@@ -6,7 +6,7 @@
     "outDir": "dist",
     "tsBuildInfoFile": "dist/.tsbuildinfo"
   },
-  "include": ["src/index.ts"],
+  "include": ["src/index.ts", "src/browser.ts"],
   "references": [
     { "path": "./domain.tsconfig.json" },
     { "path": "./contracts.tsconfig.json" },

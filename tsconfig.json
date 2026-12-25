@@ -6,7 +6,8 @@
     "declarationMap": false,
     "sourceMap": false,
     "paths": {
-      "@msa/core": ["./packages/core/src/index.ts"]
+      "@msa/core": ["./packages/core/src/index.ts"],
+      "@msa/core/browser": ["./packages/core/src/browser.ts"]
     }
   },
   "include": [

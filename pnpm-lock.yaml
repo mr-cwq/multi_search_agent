@@ -188,6 +188,9 @@ importers:
 
   .:
     devDependencies:
+      '@msa/core':
+        specifier: workspace:*
+        version: link:packages/core
       '@types/better-sqlite3':
         specifier: ^9.6.0
         version: 9.6.0
@@ -271,6 +274,9 @@ importers:
       vite:
         specifier: ^8.4.6
         version: 8.4.6(@types/node@26.6.12)
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/core:
     dependencies:

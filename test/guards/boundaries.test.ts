@@ -42,6 +42,28 @@ function withProbe<T>(layer: string, source: string, body: () => T): T {
   }
 }
 
+/**
+ * `browser.ts` sits at `src` root rather than in a layer, so the probe is a sibling
+ * the lint rule also covers (`browser*.ts`). Writing it next to the real file is the
+ * point: the rule is matched by path, and a probe somewhere else would prove nothing
+ * about the file that ships.
+ */
+const BROWSER_PROBE = "browser-probe.ts";
+
+function withBrowserProbe<T>(source: string, body: () => T): T {
+  const path = join(coreDir, "src", BROWSER_PROBE);
+  writeFileSync(path, source, "utf8");
+  try {
+    return body();
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
+function lintBrowserProbe(): Outcome {
+  return runPnpm(["exec", "eslint", join("packages", "core", "src", BROWSER_PROBE)]);
+}
+
 const ILLEGAL_IMPORTS = [
   {
     layer: "domain",
@@ -96,6 +118,38 @@ describe("layer boundaries are enforced by lint", () => {
     expect(outcome.code, outcome.output).not.toBe(0);
     expect(outcome.output).toContain("no-restricted-imports");
     expect(outcome.output).toContain("better-sqlite3");
+  }, SPAWN_TIMEOUT_MS);
+});
+
+describe("the browser door is enforced by lint", () => {
+  it("rejects an adapter behind the door, which is how a bundle would break", () => {
+    const outcome = withBrowserProbe(
+      'export * from "./adapters/sqlite/run-store.js";\n',
+      lintBrowserProbe,
+    );
+
+    expect(outcome.code, outcome.output).not.toBe(0);
+    expect(outcome.output).toContain("no-restricted-imports");
+    expect(outcome.output).toContain("nothing else");
+  }, SPAWN_TIMEOUT_MS);
+
+  it("rejects a node built-in behind the door", () => {
+    const outcome = withBrowserProbe(
+      'import { readFileSync } from "node:fs";\n\nexport const probe = readFileSync;\n',
+      lintBrowserProbe,
+    );
+
+    expect(outcome.code, outcome.output).not.toBe(0);
+    expect(outcome.output).toContain("must not reach a node built-in");
+  }, SPAWN_TIMEOUT_MS);
+
+  it("allows the two use cases the door does open onto", () => {
+    const outcome = withBrowserProbe(
+      'export { describeEvent } from "./application/describe-event.js";\nexport { usageOf } from "./application/run-usage.js";\n',
+      lintBrowserProbe,
+    );
+
+    expect(outcome.code, outcome.output).toBe(0);
   }, SPAWN_TIMEOUT_MS);
 });
 

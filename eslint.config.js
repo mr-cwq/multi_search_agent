@@ -147,4 +147,40 @@ export default tseslint.config(
       ],
     },
   },
+  {
+    // `browser.ts` is core's second public door, and what stands behind it must be
+    // loadable in a page: no adapter, no port, no use case that reached for one, and
+    // no `node:`. Only three of the folders under `src` are allowed, and only two
+    // files inside `application`.
+    //
+    // The glob also covers `browser-probe.ts`, which `test/guards/boundaries.test.ts`
+    // writes and deletes: a rule whose only proof is that nobody has broken it yet is
+    // a comment, and the probe has to be a real file for eslint to judge it.
+    files: ["packages/core/src/browser*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["node:*"],
+              message: "the browser door must not reach a node built-in",
+            },
+            {
+              group: ["./adapters/*", "./ports/*", "./observability/*", "./pipeline/*"],
+              message: "the browser door re-exports domain, contracts and two use cases, nothing else",
+            },
+            {
+              group: [
+                "./application/*",
+                "!./application/describe-event.js",
+                "!./application/run-usage.js",
+              ],
+              message: "only describe-event and run-usage may cross the browser door",
+            },
+          ],
+        },
+      ],
+    },
+  },
 );

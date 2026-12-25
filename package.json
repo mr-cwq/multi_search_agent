@@ -11,6 +11,7 @@
     "build": "pnpm -r run build",
     "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
     "lint": "eslint .",
+    "web:contract": "vitest run --config vitest.web-contract.config.ts",
     "web:build": "pnpm --filter @msa/web build",
     "web:unit": "vitest run --config apps/web/vitest.config.ts",
     "dev:web": "pnpm --filter @msa/web dev",
@@ -41,6 +42,7 @@
     "msa": "node apps/cli/dist/index.js"
   },
   "devDependencies": {
+    "@msa/core": "workspace:*",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",

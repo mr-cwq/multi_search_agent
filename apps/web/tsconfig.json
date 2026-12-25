@@ -16,7 +16,15 @@
     // `styles.shell` while catching no misspelling it could actually know about.
     // What makes a class name wrong is its absence from the stylesheet, and only the
     // build sees that.
-    "noPropertyAccessFromIndexSignature": false
+    "noPropertyAccessFromIndexSignature": false,
+    // Types come from `src`, runtime comes from `dist` (ADR-0025). `lint` and
+    // `typecheck` run before `build` in the gate, so a clean checkout has to type
+    // the import without a build; Vite and vitest resolve the same specifier
+    // through `exports` to `dist/browser.js`. The seam this leaves — no one reads
+    // `dist/browser.d.ts` — is nailed shut by `web:contract`.
+    "paths": {
+      "@msa/core/browser": ["../../packages/core/src/browser.ts"]
+    }
   },
   "include": [
     "src/**/*.ts",

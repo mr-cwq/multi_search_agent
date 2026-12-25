@@ -25,6 +25,9 @@ function dependencyNames(manifest: Manifest): string[] {
 // editing this list, which is the point: dependencies are a reviewed decision.
 const ALLOWED: Record<string, string[]> = {
   "package.json": [
+    // The contract suite at the root imports both core entries, and pnpm only links
+    // a workspace package into the manifests that name it.
+    "@msa/core",
     "@types/better-sqlite3",
     "@types/node",
     "@vitest/coverage-v8",
@@ -39,7 +42,9 @@ const ALLOWED: Record<string, string[]> = {
   // The second ledger (ADR-0025): UI dependencies live here and nowhere else.
   // `@testing-library/dom` is here because `@testing-library/react` declares it as
   // a required peer, and pnpm's tree has no other way to resolve it.
-  "apps/web/package.json": ["@testing-library/dom", "@testing-library/react", "@types/react", "@types/react-dom", "@vitejs/plugin-react", "happy-dom", "react", "react-dom", "vite"],
+  // `zod` is here for types only: `paths` points `@msa/core/browser` at core's
+  // `src`, whose schemas import it. At runtime it is core's dependency.
+  "apps/web/package.json": ["@testing-library/dom", "@testing-library/react", "@types/react", "@types/react-dom", "@vitejs/plugin-react", "happy-dom", "react", "react-dom", "vite", "zod"],
   "packages/core/package.json": ["@mozilla/readability", "@opentelemetry/api", "@opentelemetry/context-async-hooks", "@opentelemetry/resources", "@opentelemetry/sdk-trace-base", "@opentelemetry/sdk-trace-node", "@types/better-sqlite3", "better-sqlite3", "jsonc-parser", "linkedom", "pino", "robots-parser", "undici", "zod"],
 };
 
