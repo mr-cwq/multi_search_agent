@@ -8,6 +8,7 @@ type Manifest = {
   engines?: Record<string, string>;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
+  optionalDependencies?: Record<string, string>;
 };
 
 function readJson(path: URL): Manifest {
@@ -18,7 +19,68 @@ function dependencyNames(manifest: Manifest): string[] {
   return [
     ...Object.keys(manifest.dependencies ?? {}),
     ...Object.keys(manifest.devDependencies ?? {}),
+    ...Object.keys(manifest.optionalDependencies ?? {}),
   ];
+}
+
+/**
+ * The importer blocks of `pnpm-lock.yaml`, as `{ name → dependency names }`.
+ *
+ * Deliberately a reader of the shape rather than a YAML parser: what the guard
+ * needs is the names each importer declares, which sit at one fixed indentation
+ * under one of three section keys. A real parser would be a dependency, and this
+ * is the one place the dependency list is not allowed to grow casually.
+ *
+ * A format change that this reader does not understand fails *safe*: it collects
+ * fewer names, and the equality assertion below then goes red rather than quietly
+ * agreeing with a lockfile it never read.
+ *
+ * The file can hold more than one document (`---`-separated) and more than one of
+ * them can carry `importers:` — the first is about the packages pnpm manages for
+ * itself and names no dependencies, the workspace one comes later. Reading them all
+ * and merging by importer name costs nothing and does not depend on which is which.
+ */
+function importerBlocks(lockfile: string): Map<string, Set<string>> {
+  const blocks = new Map<string, Set<string>>();
+
+  for (const document of lockfile.split(/^---$/m)) {
+    if (!/^importers:$/m.test(document)) {
+      continue;
+    }
+
+    let importer: Set<string> | undefined;
+    let inDependencies = false;
+
+    for (const line of document.split("\n")) {
+      if (line === "" || line.startsWith("#")) {
+        continue;
+      }
+
+      const indent = line.length - line.trimStart().length;
+      const text = line.trim();
+      const key = /^'?([^']+)'?:(?:\s.*)?$/.exec(text)?.[1];
+
+      if (key === undefined) {
+        continue;
+      }
+
+      if (indent === 2 && text.endsWith(":")) {
+        importer = blocks.get(key) ?? new Set<string>();
+        blocks.set(key, importer);
+        inDependencies = false;
+      } else if (indent === 4) {
+        inDependencies = /^(?:dependencies|devDependencies|optionalDependencies):$/.test(text);
+      } else if (indent === 6 && inDependencies) {
+        importer?.add(key);
+      }
+    }
+  }
+
+  if (blocks.size === 0) {
+    throw new Error("pnpm-lock.yaml has no document with an `importers:` section");
+  }
+
+  return blocks;
 }
 
 // The dependency whitelist is deliberately hard-coded. Adding a package means
@@ -91,6 +153,48 @@ describe("package contract", () => {
     for (const path of ["apps/api/package.json", "apps/cli/package.json", "apps/web/package.json", "packages/core/package.json"]) {
       const manifest = readJson(new URL(path, repoRoot)) as Manifest & { private?: boolean };
       expect(manifest.private, path).toBe(true);
+    }
+  });
+
+  it("copies every workspace manifest before the image installs", () => {
+    const dockerfile = readFileSync(new URL("Dockerfile", repoRoot), "utf8");
+    const installAt = dockerfile.indexOf("pnpm install --frozen-lockfile");
+
+    expect(installAt).toBeGreaterThan(-1);
+
+    // The root manifest set first: the lockfile and the workspace list are what
+    // `pnpm install` reads before it knows a package exists.
+    for (const file of ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", ".npmrc"]) {
+      expect(dockerfile, `the image must copy ${file}`).toContain(file);
+    }
+
+    // Then every member. Derived from the reviewed list rather than hand-written,
+    // because the failure this prevents is a *new* workspace package whose manifest
+    // is missing from the image: the install then resolves a directory that is not
+    // there, and the build fails on a line that mentions nothing about the cause.
+    for (const path of Object.keys(ALLOWED).filter((candidate) => candidate !== "package.json")) {
+      const directory = path.slice(0, path.lastIndexOf("/"));
+      const copy = `COPY ${path} ${directory}/`;
+
+      expect(dockerfile, `the image must copy ${path} before installing`).toContain(copy);
+      expect(dockerfile.indexOf(copy), `${path} is copied before pnpm install`).toBeLessThan(installAt);
+    }
+  });
+
+  it("keeps a lockfile the image can install from, frozen", () => {
+    const importers = importerBlocks(readFileSync(new URL("pnpm-lock.yaml", repoRoot), "utf8"));
+
+    // `--frozen-lockfile` fails when an importer disagrees with its manifest: a
+    // dependency added without re-locking, or one removed and left behind. Asserting
+    // the two agree is that check, run without a network or a node_modules.
+    for (const manifestPath of Object.keys(ALLOWED)) {
+      const importer = manifestPath === "package.json" ? "." : manifestPath.slice(0, -"/package.json".length);
+      const block = importers.get(importer);
+
+      expect(block, `${importer} must be an importer in pnpm-lock.yaml`).toBeDefined();
+      expect([...(block ?? [])].sort(), `${importer} agrees with ${manifestPath}`).toEqual(
+        [...dependencyNames(readJson(new URL(manifestPath, repoRoot)))].sort(),
+      );
     }
   });
 });

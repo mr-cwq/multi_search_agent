@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -26,6 +26,10 @@ interface Resolved {
 
 function readText(path: string): string {
   return readFileSync(new URL(path, repoRoot), "utf8");
+}
+
+function readJson(path: string): unknown {
+  return JSON.parse(readText(path)) as unknown;
 }
 
 function gates(): readonly Gate[] {
@@ -95,9 +99,11 @@ const NIGHTLY = readText(".github/workflows/nightly.yml");
  * `gate:s1` is the S1 exit: everything S0 checked, plus the regression set and the
  * latency floor. `gate:s2` is the S2 exit and adds the two suites S2 built — the
  * orchestration loop and ten questions all the way to a report. `gate:s3` is the S3
- * exit: S2 plus the suite that asks the support gate's own reason codes. The two
- * `:live` gates add the assertions a replay cannot decide and therefore say they
- * need a key, and refuse to run without one.
+ * exit: S2 plus the suite that asks the support gate's own reason codes.
+ * `gate:s4` adds the six S4 steps and is frozen (ADR-0027). `gate:s5` is the S5
+ * exit: S4 verbatim, then the three web steps, so the page cannot silently take a
+ * backend capability with it. The two `:live` gates add the assertions a replay
+ * cannot decide and therefore say they need a key, and refuse to run without one.
  */
 describe("the stage gates", () => {
   it("is reachable as the one command each ticket promises", () => {
@@ -108,6 +114,7 @@ describe("the stage gates", () => {
     expect(scripts()["gate:s2:live"]).toBe("node scripts/gate.mjs gate:s2:live");
     expect(scripts()["gate:s3"]).toBe("node scripts/gate.mjs gate:s3");
     expect(scripts()["gate:s4"]).toBe("node scripts/gate.mjs gate:s4");
+    expect(scripts()["gate:s5"]).toBe("node scripts/gate.mjs gate:s5");
   });
 
   it("names every gate the runner can be asked for", () => {
@@ -121,6 +128,7 @@ describe("the stage gates", () => {
       "gate:s2:live",
       "gate:s3",
       "gate:s4",
+      "gate:s5",
     ]);
 
     for (const name of declared) {
@@ -359,9 +367,75 @@ describe("the stage gates", () => {
     expect(scripts()["test:secrets"]).toContain("test/guards/secrets.test.ts");
   });
 
+  it("adds S5's three web steps after S4's last one and before the audit", () => {
+    expect(gate("gate:s5").extends).toBe("gate:s4");
+
+    // The fifteen S4 steps have to survive verbatim and in order: `gate:s5` is the
+    // 0.1.0 gate plus a web face, so "the page made a backend capability regress"
+    // is a thing the machine refuses rather than a thing a reviewer remembers. The
+    // audit stays last, which is why the three are inserted before it.
+    const s4 = resolve("gate:s4").names;
+    const s5 = resolve("gate:s5").names;
+
+    expect(s5.slice(0, -1)).toEqual([...s4.slice(0, -1), "web:build", "web:contract", "web:unit"]);
+    expect(s5.at(-1)).toBe("audit");
+    expect(s5).toHaveLength(s4.length + 3);
+    expect(resolve("gate:s5").requires).toEqual([]);
+  });
+
+  it("puts one true assertion under every S5 step on the day it lands", () => {
+    const names = resolve("gate:s5").names;
+
+    // All three read what `build` wrote — `vite build` produces `apps/web/dist`, and
+    // `web:contract` resolves `@msa/core/browser` through `exports` to
+    // `packages/core/dist`. Landing them before `build` would make the gate red for
+    // a reason that is not the change under test.
+    for (const step of ["web:build", "web:contract", "web:unit"]) {
+      expect(names.indexOf(step), `${step} runs after build`).toBeGreaterThan(names.indexOf("build"));
+      expect(names.indexOf(step), `${step} runs before audit`).toBeLessThan(names.indexOf("audit"));
+    }
+
+    // web:build is not a suite: its assertion is the shape of the artifact, and a
+    // check that cannot fail asserts nothing. Both halves have to be there — the
+    // script that decides, and the build command of the package it inspects, since
+    // `pnpm web:build` is a filter call and the chain lives in that manifest.
+    const artifactCheck = readText("scripts/assert-web-build.mjs");
+    expect(artifactCheck).toMatch(/process\.exitCode = 1/);
+
+    const webManifest = readJson("apps/web/package.json") as { scripts?: Record<string, string> };
+    expect(webManifest.scripts?.["build"]).toContain("vite build");
+    expect(webManifest.scripts?.["build"]).toContain("assert-web-build.mjs");
+
+    // The two suites: their configs name their own files, every file holds at least
+    // one case, and none of them is skipped to make the gate green on landing day.
+    expect(readText("vitest.web-contract.config.ts")).toContain('include: ["test/web-contract/**/*.test.ts"]');
+    expect(readText("apps/web/vitest.config.ts")).toContain('include: ["test/**/*.test.{ts,tsx}"]');
+
+    const suiteFiles = [
+      "test/web-contract/contract.test.ts",
+      ...readdirSync(new URL("apps/web/test/", repoRoot))
+        .filter((name) => /\.test\.tsx?$/.test(name))
+        .map((name) => `apps/web/test/${name}`),
+    ];
+
+    expect(suiteFiles.length).toBeGreaterThan(1);
+
+    for (const file of suiteFiles) {
+      const source = readText(file);
+
+      expect(source, `${file} must hold at least one case`).toMatch(/\bit\("/);
+      expect(source, `${file} must not be skipped`).not.toMatch(/\b(?:it|describe)\.skip\(/);
+    }
+  });
+
   it("is what CI runs, on both operating systems", () => {
-    expect(CI).toMatch(/run: pnpm gate:s4\b/);
-    expect(CI).not.toMatch(/run: pnpm gate:s4:live/);
+    expect(CI).toMatch(/run: pnpm gate:s5\b/);
+    expect(CI).not.toMatch(/run: pnpm gate:s5:live/);
+    // `gate:s5` contains every S4 step, so CI must not also run `gate:s4`: the
+    // second invocation would be the sixteen backend steps paid for twice, and a
+    // green `gate:s4` next to a red `gate:s5` would say S4 is fine when the gate
+    // that matters disagrees.
+    expect(CI).not.toMatch(/run: pnpm gate:s4\b/);
     expect(CI).toContain("ubuntu-latest");
     expect(CI).toContain("windows-latest");
   });
@@ -385,6 +459,9 @@ describe("the stage gates", () => {
       "test:load",
       "test:secrets",
       "test:live",
+      "web:build",
+      "web:contract",
+      "web:unit",
       "negative",
       "audit",
       "eval",
@@ -431,6 +508,13 @@ describe("the stage gates", () => {
     expect(dockerJob).toMatch(/docker build/);
     expect(dockerJob).toMatch(/\/healthz/);
     expect(dockerJob).toMatch(/\/metrics/);
+    // The page, which prior to S5 was a route that existed and was never asked
+    // about: a build that emitted nothing, or a mount that moved, would have
+    // shipped green. The literal is cross-checked against the prefix `ui.ts`
+    // composes, so renaming the mount has to move both places.
+    expect(dockerJob, "the image job must ask for the page").toContain("http://127.0.0.1:3000/ui");
+    expect(dockerJob).toContain("grep -q '/ui/assets/'");
+    expect(readText("apps/api/src/ui.ts")).toContain("prefix: `${UI_PREFIX}/assets/`");
     expect(dockerJob, "the image job must not read a secret").not.toMatch(/secrets\./);
     expect(dockerJob, "the image job must not call a gate step").not.toMatch(/pnpm /);
   });

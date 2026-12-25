@@ -124,6 +124,15 @@ jobs:
           # An empty fold still renders `# HELP` lines, so this asserts the route
           # answered with the Prometheus text and not with an empty body.
           grep -q '^# HELP msa_' metrics.txt
+      - name: the page is served, and it is the page the build wrote
+        run: |
+          # `--fail` matters here: an unrouted `/ui` answers 404, and a 404 with a
+          # body would still pass a bare `grep` against the output file.
+          curl --fail --silent --show-error http://127.0.0.1:3000/ui --output ui.html
+          # A shell that answers 200 but names nothing under the mount is a shell
+          # that loads no JavaScript: the page renders empty and reports healthy.
+          grep -q '/ui/assets/' ui.html
+          grep -q '<script' ui.html
       - name: the process is not root
         run: test "$(docker inspect --format '{{.Config.User}}' msa-nightly)" = "node"
       - name: stop it

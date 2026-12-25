@@ -144,6 +144,30 @@
           "why": "no key-shaped string in the tree or the build output, and no .env in the index"
         }
       ]
+    },
+    {
+      "gate": "gate:s5",
+      "extends": "gate:s4",
+      "steps": [
+        {
+          "name": "web:build",
+          "run": "pnpm web:build",
+          "insertBefore": "audit",
+          "why": "the page compiles, and its index.html names only built assets under /ui/assets/ with nothing inline the CSP would refuse"
+        },
+        {
+          "name": "web:contract",
+          "run": "pnpm web:contract",
+          "insertBefore": "audit",
+          "why": "the page's door into core is the barrel's own objects, and neither src nor test reaches past the two entries"
+        },
+        {
+          "name": "web:unit",
+          "run": "pnpm web:unit",
+          "insertBefore": "audit",
+          "why": "the components under a DOM: the timeline's words, the three failure states, and the metrics table with and without samples"
+        }
+      ]
     }
   ]
 }

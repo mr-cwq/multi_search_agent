@@ -194,13 +194,13 @@ SQLite checkpoint on close — both the CLI and the API close their connections 
 ## 5. Verify the machine still behaves
 
 ```sh
-pnpm gate:s4        # the whole stage gate, sixteen steps
+pnpm gate:s5        # the whole stage gate, nineteen steps (S0–S4 plus the three web steps)
 pnpm test:load      # ten runs at once, RSS ceiling, no leaked handle
 pnpm negative       # the guards, each proving it can still go red
 pnpm test:secrets   # no key-shaped string in the tree or the build output
 ```
 
-`gate:s4` is the one that has to be green before a release; the other three exist so a
+`gate:s5` is the one that has to be green before a release; the other three exist so a
 single failure names itself. `test:secrets` reads `git ls-files` **and** every `dist/`,
 because those are two different ways a string reaches the public: a commit and a
 package.

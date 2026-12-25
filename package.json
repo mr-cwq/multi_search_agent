@@ -39,6 +39,7 @@
     "gate:s2:live": "node scripts/gate.mjs gate:s2:live",
     "gate:s3": "node scripts/gate.mjs gate:s3",
     "gate:s4": "node scripts/gate.mjs gate:s4",
+    "gate:s5": "node scripts/gate.mjs gate:s5",
     "msa": "node apps/cli/dist/index.js"
   },
   "devDependencies": {

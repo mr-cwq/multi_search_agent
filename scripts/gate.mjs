@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * `pnpm gate:s0` / `gate:s1` / `gate:s1:live` / `gate:s2` / `gate:s2:live` /
- * `gate:s3` / `gate:s4` — the stage exit gates, and the only definition of them.
+ * `gate:s3` / `gate:s4` / `gate:s5` — the stage exit gates, and the only
+ * definition of them.
  *
  * The steps live in `gate-steps.json`, one named gate per stage boundary, so a
  * guard test can hold this script, the package scripts it calls and the CI
@@ -27,7 +28,10 @@
  * Skipping to green on a missing key is the failure mode this exists to prevent.
  *
  * Order matters within `gate:s0`: `test` and `negative` spawn
- * `apps/cli/dist/index.js`, so `build` has to run before them.
+ * `apps/cli/dist/index.js`, so `build` has to run before them. `gate:s5` adds the
+ * web steps after every backend step and before `audit` for the same reason the
+ * S4 additions sit there: they read what `build` wrote, and an advisory about the
+ * dependency tree is not a suite failure.
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
