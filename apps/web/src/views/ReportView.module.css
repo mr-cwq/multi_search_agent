@@ -1,0 +1,81 @@
+.section {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.back {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.heading {
+  margin: 0;
+  font-size: 1.6rem;
+  line-height: 1.3;
+}
+
+.lede {
+  margin: 0;
+  color: var(--tone-muted, #555);
+  font-size: 0.9rem;
+}
+
+.loading {
+  margin: 0;
+  color: var(--tone-muted, #555);
+}
+
+.note {
+  margin: 0;
+  padding: 0.75rem 0.9rem;
+  border-left: 3px solid var(--rule, #ddd);
+  background: var(--wash, #fafafa);
+}
+
+.sectionBlock {
+  display: grid;
+  gap: 0.4rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule, #ddd);
+}
+
+.sectionTitle {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.claims {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.claim {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.claimText {
+  flex: 1 1 30ch;
+  min-width: 0;
+}
+
+.badges {
+  display: inline-flex;
+  gap: 0.25rem;
+  margin: 0;
+}
+
+.badge {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.85rem;
+  padding: 0.05rem 0.35rem;
+  border: 1px solid var(--rule, #ddd);
+  border-radius: 0.25rem;
+  color: var(--tone-muted, #555);
+}

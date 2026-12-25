@@ -6,6 +6,7 @@ import { AppLink } from "./app-link";
 import { parseRoute, routeHref } from "./router";
 import { usePathname } from "./use-route";
 import { RunDetail } from "./views/RunDetail";
+import { ReportView } from "./views/ReportView";
 import { RunsIndex } from "./views/RunsIndex";
 import { Signals } from "./views/Signals";
 
@@ -54,6 +55,7 @@ export function App({ client = defaultClient }: AppProps): ReactElement {
 
       {route.name === "runs" ? <RunsIndex client={client} /> : null}
       {route.name === "run" ? <RunDetail id={route.id} client={client} /> : null}
+      {route.name === "report" ? <ReportView id={route.id} client={client} /> : null}
       {route.name === "signals" ? <Signals client={client} /> : null}
       {route.name === "unknown" ? (
         <section className={styles.unknown} role="alert">

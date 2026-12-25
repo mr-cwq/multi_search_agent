@@ -14,6 +14,7 @@
 export type Route =
   | { readonly name: "runs" }
   | { readonly name: "run"; readonly id: string }
+  | { readonly name: "report"; readonly id: string }
   | { readonly name: "signals" }
   | { readonly name: "unknown"; readonly path: string };
 
@@ -70,6 +71,11 @@ export function parseRoute(pathname: string, base: string = BASE): Route {
   if (first === "runs" && second !== undefined && more.length === 0) {
     return { name: "run", id: decodeURIComponent(second) };
   }
+  // `/ui/runs/:id/report` — the run's product, at the run's own address plus one
+  // segment. Nothing else may follow `report`: a fourth segment is not a sub-page.
+  if (first === "runs" && second !== undefined && more.length === 1 && more[0] === "report") {
+    return { name: "report", id: decodeURIComponent(second) };
+  }
 
   // `signals`, not `metrics`: `/ui/metrics` is the JSON face of the same fold
   // (ADR-0028), and a page that took that address would be the one URL answering two
@@ -90,6 +96,8 @@ export function routeHref(route: Route, base: string = BASE): string {
       return `${root}/`;
     case "run":
       return `${root}/runs/${encodeURIComponent(route.id)}`;
+    case "report":
+      return `${root}/runs/${encodeURIComponent(route.id)}/report`;
     case "signals":
       return `${root}/signals`;
     case "unknown":

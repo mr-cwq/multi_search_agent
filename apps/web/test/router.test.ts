@@ -49,6 +49,19 @@ describe("which page an address asks for", () => {
     expect(parseRoute("/ui/signals", "/ui/")).toEqual({ name: "signals" });
     expect(parseRoute("/ui/signals", "/ui/")).not.toEqual({ name: "unknown", path: "/ui/signals" });
   });
+
+  it("reads a run's report one segment past the run, and nothing further", () => {
+    expect(parseRoute("/ui/runs/run_01/report", "/ui/")).toEqual({ name: "report", id: "run_01" });
+    // The report is a leaf: `/report/x` and `/reports` are neither a page nor a sub-page.
+    expect(parseRoute("/ui/runs/run_01/report/x", "/ui/")).toEqual({
+      name: "unknown",
+      path: "/ui/runs/run_01/report/x",
+    });
+    expect(parseRoute("/ui/runs/run_01/reports", "/ui/")).toEqual({
+      name: "unknown",
+      path: "/ui/runs/run_01/reports",
+    });
+  });
 });
 
 describe("the mount the app is built for", () => {
@@ -72,5 +85,12 @@ describe("the address a link points at", () => {
     const href = routeHref({ name: "run", id: "run_01" }, "/ui/");
 
     expect(parseRoute(href, "/ui/")).toEqual({ name: "run", id: "run_01" });
+  });
+
+  it("round-trips a report too, under the run it belongs to", () => {
+    const href = routeHref({ name: "report", id: "run_01" }, "/ui/");
+
+    expect(href).toBe("/ui/runs/run_01/report");
+    expect(parseRoute(href, "/ui/")).toEqual({ name: "report", id: "run_01" });
   });
 });

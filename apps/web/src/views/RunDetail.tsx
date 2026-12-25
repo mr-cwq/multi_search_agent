@@ -67,6 +67,10 @@ export function RunDetail({ id, client }: { readonly id: string; readonly client
     <section className={styles.section}>
       <p className={styles.back}>
         <AppLink href={routeHref({ name: "runs" })}>回到列表</AppLink>
+        <span> · </span>
+        {/* The run's product is one address further: what this run was asking and
+         * what it answered are different questions with different pages. */}
+        <AppLink href={routeHref({ name: "report", id })}>这条 run 的报告</AppLink>
       </p>
       <h2 className={styles.heading}>一条 run</h2>
 
