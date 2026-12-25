@@ -1,5 +1,6 @@
-import { parseArgs } from "node:util";
+import { writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 
 import {
   APP_NAME,
@@ -26,11 +27,14 @@ import {
   exitCodeFor,
   exitCodeOfStatus,
   expectedRunOf,
+  exportedEvents,
+  failuresOf,
   inspectRun,
   loadConfig,
   loadOtelSdk,
   markdownOf,
   maskSecrets,
+  maskedLocations,
   migrateDatabase,
   MetricsRegistry,
   newRunId,
@@ -45,6 +49,8 @@ import {
   reportJsonOf,
   resumeRun,
   runPipeline,
+  scrubText,
+  scrubbedLine,
   searchEndpointOf,
   searchKeyOf,
   sha256Hex,
@@ -61,6 +67,7 @@ import type {
   SqliteEvidenceStore,
   SqliteRunStore,
   SqliteStepOutputStore,
+  StepFailure,
 } from "@msa/core";
 
 import { createInterrupt } from "./interrupt.js";
@@ -89,7 +96,8 @@ const USAGE = [
   "  run start --question   create a run, run it to a report, and stream its events",
   "  run resume <run-id>     continue a run from its log, where it stopped",
   "  run report <run-id>     print the report a run published (Markdown, or --json)",
-  "  inspect <run-id>        print a run's status and event timeline",
+  "  inspect <run-id>        print a run's status and event timeline, and what failed",
+  "  export <run-id>         write a run's event log as JSONL (stdout, or --out)",
   "  metrics                 print every run's metrics as Prometheus text",
   "  search --query <text>   search the web and print the hits as JSON",
   "  eval record             run one question live and write a cassette",
@@ -110,7 +118,7 @@ const USAGE = [
   "  --question <text>      the question a new run researches",
   "  --query <text>         the query a search sends",
   "  --json                 print `run report` as report.json instead of Markdown",
-  "  --out <dir>            the cassette directory `eval record` writes",
+  "  --out <path>           the cassette directory `eval record` writes, or the file `export` writes",
   "  --base-url <url>       LLM endpoint",
   "  --model <name>         model id",
   "  --log-level <level>    debug | info | warn | error",
@@ -713,6 +721,39 @@ async function runResumeCommand(values: Values, runId: string | undefined): Prom
 }
 
 /**
+ * The failures block of `inspect`: one line per failed step, or one line saying
+ * there are none.
+ *
+ * S4-08 asks for three things a reader of a dead run cannot do without — which
+ * step, which code, and when it first went wrong — and this is where they are
+ * printed. The block is never omitted: "no failures" is an answer, and a reader
+ * that has to infer it from silence is a reader guessing.
+ */
+function failureLines(failures: readonly StepFailure[]): readonly string[] {
+  if (failures.length === 0) {
+    return ["failures none"];
+  }
+
+  return [
+    `failures ${String(failures.length)}`,
+    ...failures.map((failure) => {
+      const detail =
+        failure.detail === undefined ? "-" : maskedLocations(scrubText(failure.detail));
+      const code = failure.code === undefined ? "-" : failure.code;
+
+      return [
+        `  ${failure.stepId}`,
+        `kind=${failure.kind}`,
+        `attempts=${String(failure.attempts)}`,
+        `first_failed=${isoTime(failure.at)}`,
+        `code=${code}`,
+        `detail=${detail}`,
+      ].join(" ");
+    }),
+  ];
+}
+
+/**
  * The spine's read half. A separate process, a separate connection: if the id
  * printed a moment ago resolves here, the run is genuinely on disk.
  */
@@ -728,6 +769,7 @@ async function inspectCommand(values: Values, runId: string | undefined): Promis
     }
 
     const { run, steps, events } = view.value;
+    const failures = failuresOf(steps, events);
     const lines = [
       `run ${run.id}`,
       `status ${run.status}`,
@@ -735,6 +777,7 @@ async function inspectCommand(values: Values, runId: string | undefined): Promis
       `steps ${String(steps.length)}`,
       `events ${String(events.length)}`,
       ...events.map((event) => `  ${describeEvent(event)}`),
+      ...failureLines(failures),
     ];
     process.stdout.write(`${lines.join("\n")}\n`);
 
@@ -742,6 +785,48 @@ async function inspectCommand(values: Values, runId: string | undefined): Promis
       event: "run.inspected",
       events: String(events.length),
       steps: String(steps.length),
+      failures: String(failures.length),
+    });
+
+    return 0;
+  });
+}
+
+/**
+ * `msa export`: the run's log as JSONL, so a failure can be handed to someone who
+ * has neither the database nor this tool.
+ *
+ * Two exits, one payload. stdout by default so `msa export <id> | jq` works, and
+ * `--out` for the case that is worth keeping. Nothing is written until the whole
+ * log is in hand: half a file beside an error is worse than no file, and a pipe
+ * would carry both. Every line goes through the logger's own scrubber — an export
+ * is exactly as clean as the log it came from, or it is a second leak surface.
+ */
+async function exportCommand(values: Values, runId: string | undefined): Promise<number> {
+  const id = runId?.trim() ?? "";
+  if (id === "") {
+    return report(appError("E_INPUT_INVALID_VALUE", "export needs a run id", { field: "runId" }));
+  }
+
+  return withStore(values, async (store, config) => {
+    const exported = exportedEvents(store, id);
+    if (!exported.ok) {
+      return report(exported.error);
+    }
+
+    const body = `${exported.value.map(scrubbedLine).join("\n")}\n`;
+    const out = typeof values["out"] === "string" ? values["out"] : undefined;
+
+    if (out === undefined) {
+      process.stdout.write(body);
+    } else {
+      await writeFile(out, body, "utf8");
+    }
+
+    runLogger(config, id).info("run.exported", {
+      event: "run.exported",
+      events: String(exported.value.length),
+      destination: out === undefined ? "stdout" : "file",
     });
 
     return 0;
@@ -966,6 +1051,8 @@ async function main(argv: readonly string[]): Promise<number> {
       return argument === "record" ? evalRecordCommand(values) : unknownCommand();
     case "inspect":
       return inspectCommand(values, argument);
+    case "export":
+      return exportCommand(values, argument);
     case "metrics":
       // No argument: the fold covers every run, and narrowing it would be a second
       // way to ask the same question.

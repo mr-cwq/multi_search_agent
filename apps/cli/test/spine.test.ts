@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -302,6 +302,180 @@ describe("msa inspect on a log with more to say", () => {
     expect(outcome.code, outcome.stderr).toBe(0);
     expect(outcome.stdout).toContain("run.compacted");
     expect(outcome.stdout).toContain('payload={"type":"run.compacted","kept":3}');
+  });
+});
+
+/**
+ * A run that ended by failing its plan step, written through the store's public
+ * API so the CLI reads it from a real file in a real second process. The first
+ * attempt carries a `detail` naming the endpoint it could not reach: that is the
+ * sentence S4-08 says must arrive scrubbed.
+ */
+function appendFailureForInspect(runId: string): void {
+  const opened = openSqliteRunStore(dbPath);
+  if (!opened.ok) {
+    throw new Error(`could not open ${dbPath}: ${opened.error.message}`);
+  }
+
+  const store: RunStore = opened.value;
+  const step: Step = {
+    id: "plan",
+    runId,
+    kind: "plan",
+    inputHash: "sha256:plan",
+    status: "pending",
+    attempts: 0,
+    createdAt: 1766402000000,
+  };
+
+  const appended = [
+    // A run may not jump from queued to failed: the log's own table insists it was
+    // running first, and this fixture is written through the same table.
+    store.appendEvent(runId, {
+      eventId: "ev_f_0",
+      at: 1766401999000,
+      payload: { type: "run.status", status: "running" },
+    }),
+    store.appendEvent(runId, { eventId: "ev_f_1", at: 1766402000000, payload: { type: "step.created", step } }),
+    store.appendEvent(runId, {
+      eventId: "ev_f_2",
+      at: 1766402001000,
+      payload: { type: "step.status", stepId: step.id, status: "running", attempts: 1 },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_f_3",
+      at: 1766402002000,
+      payload: {
+        type: "step.ended",
+        stepId: step.id,
+        outcome: "failed",
+        code: "E_LLM_TIMEOUT",
+        attempts: 1,
+        detail: "the model did not answer at https://llm.example.test/v1/chat",
+      },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_f_4",
+      at: 1766402003000,
+      payload: {
+        type: "step.retried",
+        stepId: step.id,
+        attempt: 2,
+        retryClass: "transport",
+        delayMs: 500,
+        cause: "E_LLM_TIMEOUT",
+      },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_f_5",
+      at: 1766402003500,
+      payload: { type: "step.status", stepId: step.id, status: "running", attempts: 2 },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_f_6",
+      at: 1766402004500,
+      payload: { type: "step.ended", stepId: step.id, outcome: "failed", code: "E_LLM_TIMEOUT", attempts: 2 },
+    }),
+    store.appendEvent(runId, {
+      eventId: "ev_f_7",
+      at: 1766402005000,
+      payload: { type: "run.status", status: "failed" },
+    }),
+  ];
+
+  for (const result of appended) {
+    if (!result.ok) {
+      throw new Error(`append failed: ${result.error.code} ${result.error.message}`);
+    }
+  }
+
+  opened.value.close();
+}
+
+describe("msa inspect on a run that failed", () => {
+  it("names the step, the first time it failed, and the code, with the address masked", async () => {
+    const created = await create("why did it die?");
+    expect(created.code).toBe(0);
+    appendFailureForInspect(created.id);
+
+    const outcome = await runCli(["inspect", created.id, "--db", dbPath], { env: ENV, cwd: workspace });
+
+    expect(outcome.code, outcome.stderr).toBe(0);
+    expect(outcome.stdout).toContain("status failed");
+    expect(outcome.stdout).toContain("failures 1");
+    // Attempts and the *first* failure's clock, not the last retry's.
+    const firstFailedAt = new Date(1766402002000).toISOString();
+    expect(outcome.stdout).toContain(
+      `plan kind=plan attempts=2 first_failed=${firstFailedAt} code=E_LLM_TIMEOUT detail=`,
+    );
+    // The page the step could not read is not reprinted into a ticket.
+    expect(outcome.stdout).not.toContain("llm.example.test");
+    expect(outcome.stdout).toContain("the model did not answer at ***");
+  });
+
+  it("says there are no failures instead of saying nothing", async () => {
+    const created = await create("which run has nothing to blame?");
+    expect(created.code).toBe(0);
+
+    const outcome = await runCli(["inspect", created.id, "--db", dbPath], { env: ENV, cwd: workspace });
+
+    expect(outcome.code, outcome.stderr).toBe(0);
+    expect(outcome.stdout).toContain("failures none");
+  });
+});
+
+describe("msa export", () => {
+  it("writes the log to stdout as JSONL, seq-dense from 1", async () => {
+    const created = await create("export me?");
+    expect(created.code).toBe(0);
+    appendFailureForInspect(created.id);
+
+    const outcome = await runCli(["export", created.id, "--db", dbPath], { env: ENV, cwd: workspace });
+
+    expect(outcome.code, outcome.stderr).toBe(0);
+
+    const lines = outcome.stdout.split("\n").filter((line) => line.trim() !== "");
+    expect(lines).toHaveLength(9);
+
+    const parsed = lines.map((line) => JSON.parse(line) as { seq: number; payload: { type: string } });
+    expect(parsed.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(parsed[0]?.payload.type).toBe("run.created");
+    // The exported detail is as clean as the printed one.
+    expect(outcome.stdout).not.toContain("llm.example.test");
+  });
+
+  it("writes the same bytes to a file when asked", async () => {
+    const created = await create("export me to a file?");
+    expect(created.code).toBe(0);
+    appendFailureForInspect(created.id);
+
+    const target = join(workspace, "events.jsonl");
+    const outcome = await runCli(["export", created.id, "--db", dbPath, "--out", target], {
+      env: ENV,
+      cwd: workspace,
+    });
+
+    expect(outcome.code, outcome.stderr).toBe(0);
+    expect(outcome.stdout).toBe("");
+
+    const written = await readFile(target, "utf8");
+    expect(written.split("\n").filter((line) => line.trim() !== "")).toHaveLength(9);
+    expect(written).toMatch(/"seq":1/);
+  });
+
+  it("refuses an id nobody created, and writes no file at all", async () => {
+    const target = join(workspace, "missing.jsonl");
+
+    const outcome = await runCli(["export", "run_ffffffffffff", "--db", dbPath, "--out", target], {
+      env: ENV,
+      cwd: workspace,
+    });
+
+    expect(outcome.code).toBe(2);
+    expect(outcome.stderr).toContain("E_STORE_NOT_FOUND");
+    expect(outcome.stdout).toBe("");
+    // Not half a file: nothing at all.
+    await expect(readFile(target, "utf8")).rejects.toThrow();
   });
 });
 

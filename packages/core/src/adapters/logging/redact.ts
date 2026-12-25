@@ -1,3 +1,5 @@
+import { maskedLocations } from "../../application/step-summary.js";
+
 const MASK = "***";
 
 const SECRET_PATTERNS: readonly { readonly pattern: RegExp; readonly replacement: string }[] = [
@@ -26,12 +28,26 @@ export function scrubText(text: string): string {
  * because their stack is one of the places a token leaks from.
  */
 export function scrub(value: unknown): unknown {
-  return scrubValue(value, 0);
+  return scrubValue(value, 0, "");
 }
 
-function scrubValue(value: unknown, depth: number): unknown {
+/**
+ * One event as one JSONL line, scrubbed by the same rules the logger uses.
+ *
+ * `msa export` writes these, and the requirement it has to meet is that the file
+ * is exactly as clean as the log: keys go, and so do the addresses inside a
+ * `detail` — a step's sentence about the page it could not read is the one place a
+ * URL or a path travels out of a run and into a ticket.
+ */
+export function scrubbedLine(value: unknown): string {
+  return JSON.stringify(scrubValue(value, 0, ""));
+}
+
+function scrubValue(value: unknown, depth: number, key: string): unknown {
   if (typeof value === "string") {
-    return scrubText(value);
+    const safe = scrubText(value);
+
+    return key === "detail" ? maskedLocations(safe) : safe;
   }
 
   if (value === null || typeof value !== "object") {
@@ -51,12 +67,12 @@ function scrubValue(value: unknown, depth: number): unknown {
   }
 
   if (Array.isArray(value)) {
-    return value.map((item: unknown) => scrubValue(item, depth + 1));
+    return value.map((item: unknown) => scrubValue(item, depth + 1, key));
   }
 
   const redacted: Record<string, unknown> = {};
-  for (const [key, item] of Object.entries(value)) {
-    redacted[scrubText(key)] = scrubValue(item, depth + 1);
+  for (const [name, item] of Object.entries(value)) {
+    redacted[scrubText(name)] = scrubValue(item, depth + 1, name);
   }
 
   return redacted;

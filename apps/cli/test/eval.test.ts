@@ -64,6 +64,7 @@ describe("msa eval record", () => {
 
     expect(outcome.code).toBe(0);
     expect(outcome.stdout).toContain("eval record");
-    expect(outcome.stdout).toContain("--out <dir>");
+    // `--out` serves two exits now: a cassette directory here, a file for `export`.
+    expect(outcome.stdout).toMatch(/--out <path>\s+the cassette directory `eval record` writes/);
   });
 });

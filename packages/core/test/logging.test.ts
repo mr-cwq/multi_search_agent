@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createLogger } from "../src/index.js";
+import { createLogger, scrubbedLine } from "../src/index.js";
 
 type LogRecord = Record<string, unknown>;
 
@@ -134,6 +134,29 @@ describe("concurrent runs", () => {
     expect(messagesOf("run_a")).toEqual(["round 1", "round 2", "round 3"]);
     expect(messagesOf("run_b")).toEqual(["round 1", "round 2", "round 3"]);
     expect(records.map((record) => record["run_id"])).not.toContain(null);
+  });
+});
+
+describe("one event, one export line", () => {
+  it("scrubs a line by the same rules the sink uses, and masks a detail's address", () => {
+    const line = scrubbedLine({
+      seq: 4,
+      payload: {
+        type: "step.ended",
+        detail: "the model did not answer at https://llm.example.test/v1/chat",
+        note: "kept as written: https://example.test/doc",
+        token: "sk-live-abcdef123456",
+      },
+    });
+
+    const parsed = JSON.parse(line) as { payload: { detail: string; note: string } };
+
+    // Inside a detail, the address goes; the sentence stays.
+    expect(parsed.payload.detail).toBe("the model did not answer at ***");
+    // Outside a detail the line is a log line, and a log line keeps its sentence.
+    expect(parsed.payload.note).toContain("https://example.test/doc");
+    // A key is never allowed to ride out of a run, whichever field it is in.
+    expect(line).not.toContain("sk-live-abcdef123456");
   });
 });
 
