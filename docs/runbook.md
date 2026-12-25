@@ -126,9 +126,9 @@ pnpm msa run resume <run-id> --stale-after 0   # I watched the process die
 
 `resume` refuses a finished run (`E_STORE_CONFLICT`) and refuses a log that moved a
 moment ago, because a log that is still growing belongs to a live process. The
-default wait is 30 s; `--stale-after` only ever shortens it. What it will not do is
-guess: a reclaimed step whose partial output cannot be trusted is reopened and re-run
-from the start of that step.
+default wait is 30 s; `--stale-after 0` is the "I watched it die" form. What it will
+not do is guess: a reclaimed step whose partial output cannot be trusted is reopened
+and re-run from the start of that step.
 
 If the log itself has to leave the machine:
 
@@ -146,8 +146,8 @@ no half file.
 - **`E_SEARCH_QUOTA` / `E_SEARCH_FAILED` on every query** — the key, or the plan.
   `pnpm msa search --query "anything"` isolates the search leg from everything else.
 - **`E_LLM_RATE_LIMIT` / `E_LLM_TIMEOUT` on every step** — the model key or the
-  endpoint. `MSA_BASE_URL` is the endpoint; a proxy that answers HTML instead of JSON
-  shows up here.
+  endpoint. The endpoint is `baseUrl` in `msa.config.json`, or `--base-url`; a proxy
+  that answers HTML instead of JSON shows up here.
 - **`circuit_open` in `run.degraded`** — three consecutive transport failures inside
   one run opened the search circuit for the rest of it (ADR: the circuit is per run,
   never persisted). A new run starts with a closed circuit; if the next run opens it
@@ -159,13 +159,16 @@ no half file.
 
 ## 4. Clean up
 
-Nothing in this build writes raw provider or page bytes to disk except a cassette you
-asked for. There is **no `DEBUG_CAPTURE` switch**, and that is deliberate rather than
-an oversight: the plan for it existed (S0's safety list), and it was dropped because a
-debug switch that dumps full responses is a switch that gets left on in production and
-turns the data directory into an unredacted copy of the web. The equivalent, when a
-recording is genuinely needed, is a cassette — which is written where you say and
-carries the same bodies deliberately:
+Nothing in this build writes **whole** provider or page bodies to disk unless you ask
+for a cassette. There is **no `DEBUG_CAPTURE` switch**, and that is deliberate rather
+than an oversight: the plan for it existed (S0's safety list), and it was dropped
+because a debug switch that dumps full responses is a switch that gets left on in
+production and turns the data directory into an unredacted copy of the web. What the
+database does hold is the step's own outputs — the evidence excerpts the pipeline
+actually used, which have already been through the untrusted-content boundary — and
+the events. The equivalent of a debug capture, when a recording is genuinely needed,
+is a cassette, which is written where you say and carries the same bodies
+deliberately:
 
 ```sh
 pnpm msa eval record --question "…" --out /tmp/cassette   # writes the recording
