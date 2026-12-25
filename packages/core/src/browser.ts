@@ -65,7 +65,16 @@ export {
 export { RunSchema, RunSnapshotSchema, StepSchema } from "./contracts/run.js";
 export { RunEventPayloadSchema, RunEventSchema } from "./contracts/run-event.js";
 export { CitationSchema, ClaimSchema, ReportAnswerSchema, ReportStatsSchema } from "./contracts/report.js";
+/* The published report, whole: a page that reads `GET /runs/:id/report` gets all
+ * six blocks or a contract failure. The per-piece schemas above describe parts of
+ * it; this one is the document. */
+export { ReportDocumentSchema } from "./contracts/report-document.js";
 export { METRICS_JSON_PATH, MetricsReportSchema } from "./contracts/metrics-snapshot.js";
+
+/* The Markdown view of a report. Copied from a page, it is the same string
+ * `msa run report` prints, because it is the same function — a second rendering in
+ * the browser would be a second answer to "what does this report look like". */
+export { markdownOf } from "./domain/report.js";
 
 /* One fact, one line: the timeline renders what `msa inspect` prints, because it
  * calls the same function. */
@@ -89,4 +98,6 @@ export type { RunEvent } from "./domain/run-event.js";
 export type { RunSnapshot } from "./domain/run-event.js";
 export type { Step } from "./domain/run.js";
 export type { Usage } from "./domain/usage.js";
+export type { Report } from "./domain/report.js";
+export type { UnsupportedClaim, Citation, Claim, ReportStats } from "./domain/claim.js";
 export type { CounterSample, HistogramSample, MetricFamilyInfo, MetricsReport } from "./domain/metrics.js";

@@ -45,6 +45,10 @@ describe("the browser door is the same objects", () => {
     expect(door.ReportStatsSchema).toBe(barrel.ReportStatsSchema);
     expect(door.ClaimSchema).toBe(barrel.ClaimSchema);
     expect(door.CitationSchema).toBe(barrel.CitationSchema);
+    // S6: the published document is one schema, and the Markdown a reader copies
+    // is one function — the same object on both sides, not a second rendering.
+    expect(door.ReportDocumentSchema).toBe(barrel.ReportDocumentSchema);
+    expect(door.markdownOf).toBe(barrel.markdownOf);
     expect(door.describeEvent).toBe(barrel.describeEvent);
     expect(door.usageOf).toBe(barrel.usageOf);
     expect(door.failuresOf).toBe(barrel.failuresOf);
