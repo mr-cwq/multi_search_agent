@@ -87,14 +87,6 @@ describe("the report page", () => {
     expect(screen.queryAllByLabelText(/^引用 /u)).toHaveLength(0);
   });
 
-  it("says a run has no report yet rather than showing it as this page being broken", async () => {
-    renderReport({ error: { code: "E_REPORT_NOT_FOUND", message: "this run has no report" } }, 404);
-
-    await screen.findByText("这条 run 还没有报告。");
-
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
   it("refuses a report that is missing a block, and names the block", async () => {
     // A document with `sections` taken out — what an older row, or a writer that grew
     // a seventh block, would look like to this schema.

@@ -1,13 +1,16 @@
-import { UNSUPPORTED_REASONS } from "@msa/core/browser";
-import type { Report, UnsupportedReason } from "@msa/core/browser";
+import { UNSUPPORTED_REASONS, failuresOf } from "@msa/core/browser";
+import type { AppErrorCode, Report, RunStatus, UnsupportedReason } from "@msa/core/browser";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
 
 import type { Client } from "../api/client";
+import type { Failure } from "../api/failure";
 import { fetchReport } from "../api/report";
 import type { ReportAnswer } from "../api/report";
+import { fetchRunDetail } from "../api/run-detail";
 import { AppLink } from "../app-link";
 import { routeHref } from "../router";
+import { RUN_STATUS_TEXT } from "../status-text";
 import { FailureNotice } from "./FailureNotice";
 
 import styles from "./ReportView.module.css";
@@ -77,10 +80,150 @@ export function ReportView({ id, client }: { readonly id: string; readonly clien
           正在读报告…
         </p>
       ) : null}
-      {state.kind === "missing" ? <p className={styles.note}>这条 run 还没有报告。</p> : null}
-      {state.kind === "failed" ? <FailureNotice failure={state.answer.failure} /> : null}
+      {state.kind === "missing" ? <NotYet id={id} client={client} /> : null}
+      {state.kind === "failed" ? <Unreadable failure={state.answer.failure} /> : null}
       {state.kind === "report" ? <Document report={state.report} /> : null}
     </section>
+  );
+}
+
+/**
+ * "No report" is four different sentences, and the page owes the reader the one that
+ * applies.
+ *
+ * `GET /runs/:id/report` answers `404 E_REPORT_NOT_FOUND` for a run that is still
+ * working, for one that failed before publishing, and for one that was cancelled —
+ * the route cannot say which (its body is a code and a sentence written for an
+ * operator). So the page reads the run itself, once, only in this case, and says:
+ * still working → 「这一步还没有报告」 and a way back to the timeline; ended with a
+ * failure code → 「这一步失败：<code>」 and no skeleton, because a skeleton would
+ * draw the shape of a report that was refused.
+ *
+ * The second fetch is the honest price of knowing. Guessing from the 404 — "it is
+ * still running" — would be wrong for every failed run, and a page that says "not
+ * yet" about a run that will never finish is the one lie this stage cannot afford.
+ */
+
+type RunState =
+  | { readonly kind: "checking" }
+  | { readonly kind: "live"; readonly status: RunStatus }
+  | { readonly kind: "ended"; readonly status: RunStatus; readonly code: AppErrorCode | null }
+  | { readonly kind: "unknown"; readonly failure: Failure };
+
+function NotYet({ id, client }: { readonly id: string; readonly client: Client }): ReactElement {
+  const [state, setState] = useState<RunState>({ kind: "checking" });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let live = true;
+
+    setState({ kind: "checking" });
+
+    void fetchRunDetail(client, id, controller.signal).then((loaded) => {
+      if (!live) {
+        return;
+      }
+
+      if (!loaded.ok) {
+        setState({ kind: "unknown", failure: loaded.failure });
+        return;
+      }
+
+      const { run, steps, events } = loaded.value;
+      if (run.status === "queued" || run.status === "running") {
+        setState({ kind: "live", status: run.status });
+        return;
+      }
+
+      // The code that stopped this run is the last failed step's: `failuresOf` reads
+      // it from the log, and the log is the answer to "why did nothing get published".
+      const failures = failuresOf(steps, events);
+      const code = failures.at(-1)?.code ?? null;
+
+      setState({ kind: "ended", status: run.status, code });
+    });
+
+    return () => {
+      live = false;
+      controller.abort();
+    };
+  }, [client, id]);
+
+  const back = (
+    <p className={styles.back}>
+      <AppLink href={routeHref({ name: "run", id })}>回到这条 run，看它跑到哪</AppLink>
+    </p>
+  );
+
+  if (state.kind === "checking") {
+    return (
+      <p aria-busy="true" className={styles.loading}>
+        正在看这条 run…
+      </p>
+    );
+  }
+
+  if (state.kind === "unknown") {
+    return (
+      <>
+        <p className={styles.note}>读不出这条 run 的状态，所以不知道它有没有报告。</p>
+        <FailureNotice failure={state.failure} />
+        {back}
+      </>
+    );
+  }
+
+  if (state.kind === "live") {
+    return (
+      <>
+        <p className={styles.note}>这一步还没有报告。</p>
+        <p className={styles.fact}>
+          它还在{RUN_STATUS_TEXT[state.status]}；报告要等它跑完才会出现在这里。
+        </p>
+        {back}
+      </>
+    );
+  }
+
+  if (state.code !== null) {
+    return (
+      <>
+        <p className={styles.note}>这一步失败：{state.code}。</p>
+        <p className={styles.fact}>
+          {state.code === "E_NO_SUPPORTED_CLAIM"
+            ? "报告闸门不发布一份没有任何断言站得住的报告，所以这里没有可读的报告——不是空的报告，是没有。"
+            : "它没有走到发布报告那一步，所以这里没有可读的报告。"}
+        </p>
+        {back}
+      </>
+    );
+  }
+
+  return (
+    <>
+      <p className={styles.note}>这一步{RUN_STATUS_TEXT[state.status]}了，但库里没有它的报告。</p>
+      {back}
+    </>
+  );
+}
+
+/**
+ * A report that is there and cannot be read as one.
+ *
+ * The code comes first and the notice second: "库读不出来（E_STORE_CONFLICT）" is the
+ * sentence a reader repeats, and the field paths under it are the diagnosis. A
+ * refused body with no code says 「没有码」 rather than printing nothing — an empty
+ * pair of parentheses reads like a template that failed.
+ */
+function Unreadable({ failure }: { readonly failure: Failure }): ReactElement {
+  const code =
+    failure.kind === "refused" ? (failure.code ?? "没有码") : failure.kind === "contract" ? "契约不符" : "连不上";
+
+  return (
+    <>
+      <p className={styles.note}>库读不出来（{code}）。</p>
+      <FailureNotice failure={failure} />
+    </>
   );
 }
 
