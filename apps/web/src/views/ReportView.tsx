@@ -1,3 +1,4 @@
+import { UNSUPPORTED_REASONS } from "@msa/core/browser";
 import type { Report, UnsupportedReason } from "@msa/core/browser";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
@@ -123,6 +124,73 @@ const REASON_TEXT: Readonly<Record<UnsupportedReason, string>> = {
 };
 
 /**
+ * The report's numbers, and the one number that is not a percentage.
+ *
+ * `citationResolved / citationOffered` is shown as `x / y` next to the percentage,
+ * because the percentage alone cannot say whether four of four resolved or four of
+ * four hundred did. The percent is `1` when nothing was offered — that is the gate's
+ * own convention (an empty set has no failed member) — and printing `100%` for it
+ * would be the page congratulating a report that cited nothing. So `offered === 0`
+ * gets a sentence: 「没有断言给出来处」.
+ *
+ * Each reason's bar is its share of the cut claims. A reason with zero is a row with
+ * a zero and no bar: a bar of width zero reads as a rendered fact when the fact is
+ * that nothing happened.
+ */
+function Metrics({ report }: { readonly report: Report }): ReactElement {
+  const { stats } = report;
+  const share = stats.citationOffered === 0 ? null : `${String(Math.round(stats.citationResolveRatio * 100))}%`;
+
+  return (
+    <>
+      <dl className={styles.metrics}>
+        <div className={styles.metric}>
+          <dt>断言</dt>
+          <dd>{String(stats.claimsTotal)}</dd>
+        </div>
+        <div className={styles.metric}>
+          <dt>来处解析</dt>
+          <dd>
+            <span className={styles.ratio}>
+              {String(stats.citationResolved)} / {String(stats.citationOffered)}
+            </span>
+            <span className={styles.percent}>{share ?? "没有断言给出来处"}</span>
+          </dd>
+        </div>
+        <div className={styles.metric}>
+          <dt>未被支撑</dt>
+          <dd>{String(stats.unsupportedTotal)}</dd>
+        </div>
+      </dl>
+
+      <ul className={styles.distribution} aria-label="未被支撑的原因分布">
+        {UNSUPPORTED_REASONS.map((reason) => {
+          const count = stats.byReason[reason];
+          const width =
+            count === 0 || stats.unsupportedTotal === 0 ? null : `${String((count / stats.unsupportedTotal) * 100)}%`;
+
+          return (
+            <li
+              key={reason}
+              className={styles.reasonRow}
+              data-family={MODEL_SIDE_REASONS.has(reason) ? "model" : "library"}
+            >
+              <span className={styles.reasonName}>{REASON_TEXT[reason]}</span>
+              <span className={styles.reasonCount}>{String(count)}</span>
+              {width === null ? null : (
+                <span className={styles.barTrack} aria-hidden="true">
+                  <span className={styles.bar} style={{ width }} />
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+/**
  * The refusals, as a banner above the supported text rather than a footnote below it.
  *
  * A report is read for its claims; the claims that were cut are the reason to trust
@@ -221,10 +289,8 @@ function Document({ report }: { readonly report: Report }): ReactElement {
     <div className={styles.document} data-open={open !== null}>
       <div>
         <h2 className={styles.heading}>{report.title}</h2>
-        <p className={styles.lede}>
-          {String(report.stats.claimsTotal)} 条断言立得住，{String(report.stats.unsupportedTotal)} 条没立住。
-        </p>
 
+        <Metrics report={report} />
         <Refusals report={report} />
 
         {report.sections.map((section) => (

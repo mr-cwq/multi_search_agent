@@ -196,3 +196,86 @@
   outline: 2px solid var(--tone-busy);
   outline-offset: 2px;
 }
+
+.metrics {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  gap: 1.5rem;
+  flex-wrap: wrap;
+}
+
+.metric {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.metric dt {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+.metric dd {
+  margin: 0;
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.ratio {
+  font-size: 1.25rem;
+}
+
+.percent {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.distribution {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.3rem;
+  max-width: 32rem;
+}
+
+.reasonRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2rem minmax(0, 10rem);
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.reasonRow[data-family="model"] .reasonName {
+  border-left: 2px solid var(--tone-bad);
+}
+
+.reasonRow[data-family="library"] .reasonName {
+  border-left: 2px solid var(--tone-busy);
+}
+
+.reasonName {
+  padding-left: 0.4rem;
+}
+
+.reasonCount {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.barTrack {
+  display: block;
+  height: 0.4rem;
+  background: var(--wash);
+  border-radius: 0.2rem;
+  overflow: hidden;
+}
+
+.bar {
+  display: block;
+  height: 100%;
+  background: var(--rule);
+}
