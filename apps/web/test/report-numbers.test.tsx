@@ -36,6 +36,21 @@ describe("the report's numbers", () => {
     expect(screen.getByText("100%")).toBeTruthy();
   });
 
+  it("keeps a partial ratio partial: three of four is `3 / 4` and `75%`, not `4 / 4`", async () => {
+    const report = reportDocument();
+
+    renderReport({
+      ...report,
+      stats: { ...report.stats, citationResolved: 3, citationOffered: 4, citationResolveRatio: 0.75 },
+    });
+
+    await screen.findByText("FTS5 的倒排索引把词映射到行，而不是把行映射到词。");
+
+    expect(screen.getByText("3 / 4")).toBeTruthy();
+    expect(screen.getByText("75%")).toBeTruthy();
+    expect(screen.queryByText("100%")).toBeNull();
+  });
+
   it("says nothing was offered instead of congratulating an empty set with 100%", async () => {
     renderReport(reportWithNoOffers());
 

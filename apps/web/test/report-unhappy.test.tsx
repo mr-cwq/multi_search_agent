@@ -84,6 +84,8 @@ describe("a run whose report is not there", () => {
 
     expect(screen.getByText(/报告闸门不发布一份没有任何断言站得住的报告/u)).toBeTruthy();
     expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
+    // And nothing claims to be in progress: a refused run is not one still generating.
+    expect(document.body.textContent).not.toMatch(/生成|正在跑|还在生成/u);
   });
 
   it("falls back to the fact it does know when the run itself cannot be read", async () => {
