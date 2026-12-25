@@ -11,8 +11,10 @@
   },
   "include": [
     "*.config.ts",
-    "apps/*/src/**/*.ts",
-    "apps/*/test/**/*.ts",
+    "apps/api/src/**/*.ts",
+    "apps/api/test/**/*.ts",
+    "apps/cli/src/**/*.ts",
+    "apps/cli/test/**/*.ts",
     "claims/**/*.ts",
     "configswap/**/*.ts",
     "eval/**/*.ts",

@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   APP_NAME,
@@ -52,7 +53,18 @@ if (!outputs.ok) {
   fail(outputs.error);
 }
 
-const server = buildServer({ store: opened.value, outputs: outputs.value });
+const server = buildServer({
+  store: opened.value,
+  outputs: outputs.value,
+  // `dist/index.js` beside `apps/web/dist`: the two are siblings under the same
+  // checkout and under the same `/app` in the image, so the relative walk is the
+  // same in both places. An env var would be a fourth name to keep in sync with
+  // where the build actually put things.
+  uiRoot: resolve(fileURLToPath(new URL(".", import.meta.url)), "../../web/dist"),
+  onUiMissing: (root) => {
+    process.stderr.write(`the web face is not built: ${root} has no index.html\n`);
+  },
+});
 const port = Number(process.env["PORT"] ?? 3000);
 // Loopback by default: on a workstation this process answers the CLI's own
 // questions, and a service that listened on every interface by accident would be a

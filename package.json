@@ -9,8 +9,11 @@
   },
   "scripts": {
     "build": "pnpm -r run build",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/web/tsconfig.json",
     "lint": "eslint .",
+    "web:build": "pnpm --filter @msa/web build",
+    "web:unit": "vitest run --config apps/web/vitest.config.ts",
+    "dev:web": "pnpm --filter @msa/web dev",
     "test": "vitest run --exclude \"test/guards/**\"",
     "test:coverage": "vitest run --exclude \"test/guards/**\" --coverage",
     "test:eval": "vitest run --config vitest.eval.config.ts",

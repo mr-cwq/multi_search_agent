@@ -34,8 +34,12 @@ const ALLOWED: Record<string, string[]> = {
     "typescript-eslint",
     "vitest",
   ],
-  "apps/api/package.json": ["@msa/core", "fastify"],
+  "apps/api/package.json": ["@fastify/compress", "@fastify/static", "@msa/core", "fastify"],
   "apps/cli/package.json": ["@msa/core", "@types/better-sqlite3", "better-sqlite3"],
+  // The second ledger (ADR-0025): UI dependencies live here and nowhere else.
+  // `@testing-library/dom` is here because `@testing-library/react` declares it as
+  // a required peer, and pnpm's tree has no other way to resolve it.
+  "apps/web/package.json": ["@testing-library/dom", "@testing-library/react", "@types/react", "@types/react-dom", "@vitejs/plugin-react", "happy-dom", "react", "react-dom", "vite"],
   "packages/core/package.json": ["@mozilla/readability", "@opentelemetry/api", "@opentelemetry/context-async-hooks", "@opentelemetry/resources", "@opentelemetry/sdk-trace-base", "@opentelemetry/sdk-trace-node", "@types/better-sqlite3", "better-sqlite3", "jsonc-parser", "linkedom", "pino", "robots-parser", "undici", "zod"],
 };
 
@@ -75,7 +79,7 @@ describe("package contract", () => {
 
     expect(root.packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+$/);
     expect(root.private).toBe(true);
-    for (const path of ["apps/api/package.json", "apps/cli/package.json", "packages/core/package.json"]) {
+    for (const path of ["apps/api/package.json", "apps/cli/package.json", "apps/web/package.json", "packages/core/package.json"]) {
       const manifest = readJson(new URL(path, repoRoot)) as Manifest & { private?: boolean };
       expect(manifest.private, path).toBe(true);
     }

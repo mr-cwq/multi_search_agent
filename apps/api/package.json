@@ -5,6 +5,8 @@
   "type": "module",
   "main": "./dist/index.js",
   "dependencies": {
+    "@fastify/compress": "^9.4.2",
+    "@fastify/static": "^11.0.0",
     "@msa/core": "workspace:*",
     "fastify": "^5.12.10"
   },

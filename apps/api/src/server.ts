@@ -13,6 +13,7 @@ import {
 import type { Clock, RunStore, StepOutputStore } from "@msa/core";
 
 import { registerRunRoutes } from "./routes/runs.js";
+import { registerUi } from "./ui.js";
 
 /** Fastify marks schema failures with a `validation` array; nothing else does. */
 function isValidationFailure(error: unknown): boolean {
@@ -40,6 +41,14 @@ export interface ServerOptions {
   readonly clock?: Clock;
   /** How often a silent stream beats, and how often it looks at the log. */
   readonly watch?: { readonly heartbeatMs?: number; readonly pollMs?: number };
+  /**
+   * Where `vite build` left the shell and its hashed assets. Optional, and absent
+   * means "no web face": a process started without a build should serve the API it
+   * was asked for, not a mount point whose every response is a failure.
+   */
+  readonly uiRoot?: string;
+  /** Told when `uiRoot` is set but has no shell, so the process can say so once. */
+  readonly onUiMissing?: (root: string) => void;
 }
 
 export function buildServer(options: ServerOptions): FastifyInstance {
@@ -106,6 +115,16 @@ export function buildServer(options: ServerOptions): FastifyInstance {
     ...(watch.heartbeatMs === undefined ? {} : { heartbeatMs: watch.heartbeatMs }),
     ...(watch.pollMs === undefined ? {} : { pollMs: watch.pollMs }),
   });
+
+  // After the API routes, and that order is not cosmetic: the web face is a prefix
+  // with a wildcard under it, and registering it first would give it a chance to
+  // answer a path that belongs to the API.
+  if (options.uiRoot !== undefined) {
+    registerUi(server, {
+      root: options.uiRoot,
+      ...(options.onUiMissing === undefined ? {} : { onMissing: options.onUiMissing }),
+    });
+  }
 
   return server;
 }

@@ -107,8 +107,10 @@ export default tseslint.config(
   },
   ...layerRules,
   {
-    // Callers reach core through its published entry, never through a deep path.
-    files: ["apps/*/src/**/*.ts", "apps/*/test/**/*.ts"],
+    // Callers reach core through its published entries, never through a deep path.
+    // The web app is allowed one of those entries and only one — `./browser` — which
+    // is what keeps `better-sqlite3` out of a bundle that cannot load it.
+    files: ["apps/*/src/**/*.{ts,tsx}", "apps/*/test/**/*.{ts,tsx}"],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -116,7 +118,29 @@ export default tseslint.config(
           patterns: [
             {
               group: ["@msa/core/*", "**/packages/core/src/**", "**/packages/core/dist/**"],
-              message: "import @msa/core, not a path inside it",
+              message: "import @msa/core or @msa/core/browser, not a path inside it",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The one entry web is allowed: the browser sub-export (ADR-0025).
+    files: ["apps/web/src/**/*.{ts,tsx}", "apps/web/test/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: [
+                "@msa/core/*",
+                "!@msa/core/browser",
+                "**/packages/core/src/**",
+                "**/packages/core/dist/**",
+              ],
+              message: "the web face reads contracts through @msa/core/browser",
             },
           ],
         },
