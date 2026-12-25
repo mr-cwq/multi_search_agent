@@ -120,7 +120,13 @@ describe("GET /runs/:id/events", () => {
     const frames = parseFrames(response.body);
     expect(frames.map((frame) => frame.id)).toEqual(["1", "2", "3"]);
     expect(frames.map((frame) => frame.event)).toEqual(["run.created", "run.status", "run.status"]);
-    expect(JSON.parse(frames[2]?.data ?? "null")).toEqual({ type: "run.status", status: "succeeded" });
+    // `data:` carries the whole event, not just the payload: the page's timeline
+    // prints `at`, and it can only print a time it was actually sent.
+    expect(JSON.parse(frames[2]?.data ?? "null")).toMatchObject({
+      seq: 3,
+      runId: RUN_ID,
+      payload: { type: "run.status", status: "succeeded" },
+    });
     // The last frame is the outcome, and only then is the stream over: a client
     // never has to guess a run's fate from silence.
     expect(response.body.endsWith("\n\n")).toBe(true);

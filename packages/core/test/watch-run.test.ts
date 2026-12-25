@@ -81,7 +81,13 @@ describe("watching a run", () => {
     const first = frames[0];
     assert.ok(first?.kind === "event");
     expect(first.type).toBe("run.created");
-    expect(JSON.parse(first.data)).toMatchObject({ type: "run.created" });
+    // The frame's `data` is the whole event, envelope and payload both: a client
+    // needs `at` to print the line, and cannot invent one it was not sent.
+    expect(JSON.parse(first.data)).toMatchObject({
+      seq: 1,
+      runId: RUN_ID,
+      payload: { type: "run.created" },
+    });
   });
 
   it("ends after the last frame of a finished run instead of heartbeating into the void", async () => {
@@ -95,7 +101,10 @@ describe("watching a run", () => {
     const last = frames.at(-1);
     assert.ok(last?.kind === "event");
     expect(last.type).toBe("run.status");
-    expect(JSON.parse(last.data)).toEqual({ type: "run.status", status: "succeeded" });
+    expect(JSON.parse(last.data)).toMatchObject({
+      seq: 3,
+      payload: { type: "run.status", status: "succeeded" },
+    });
   });
 
   it("resumes from Last-Event-ID with no repeat and no gap", async () => {

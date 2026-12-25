@@ -1,7 +1,7 @@
 import { canonicalJson } from "../domain/canonical-json.js";
 import { appError } from "../domain/errors.js";
 import type { AppError } from "../domain/errors.js";
-import type { RunEventPayload, RunSnapshot } from "../domain/run-event.js";
+import type { RunEvent, RunEventPayload, RunSnapshot } from "../domain/run-event.js";
 import { ok } from "../domain/result.js";
 import type { Result } from "../domain/result.js";
 import { isTerminalStatus } from "../domain/status.js";
@@ -33,9 +33,18 @@ export interface RunFrameEvent {
   readonly kind: "event";
   /** The `id:` of the frame, and the cursor a reconnecting client sends back. */
   readonly seq: number;
-  /** The `event:` of the frame: the payload's own type. */
+  /** The `event:` of the frame: the payload's own type, for a client that only switches on it. */
   readonly type: RunEventPayload["type"];
-  /** The `data:` of the frame: the payload, canonically encoded. */
+  /**
+   * The `data:` of the frame: the **whole** event, canonically encoded.
+   *
+   * Not the payload alone. A page draws its timeline with `describeEvent`, which
+   * prints the event's `at` and uses its envelope; a payload-only frame would force
+   * the browser to invent an `at` of its own, and a page that prints a time nobody
+   * measured is worse than a page that prints no time. The envelope also makes the
+   * stream and `GET /runs/:id` speak the same shape, so a client validates a frame
+   * and a list of events with one schema.
+   */
   readonly data: string;
 }
 
@@ -88,10 +97,12 @@ function terminalIn(payload: RunEventPayload): boolean {
   return payload.type === "run.status" && isTerminalStatus(payload.status);
 }
 
-function frameOf(payload: RunEventPayload, seq: number): Result<RunFrameEvent, AppError> {
-  const data = canonicalJson(payload);
+function frameOf(event: RunEvent): Result<RunFrameEvent, AppError> {
+  const data = canonicalJson(event);
 
-  return data.ok ? ok({ kind: "event", seq, type: payload.type, data: data.value }) : data;
+  return data.ok
+    ? ok({ kind: "event", seq: event.seq, type: event.payload.type, data: data.value })
+    : data;
 }
 
 function broken(error: AppError): RunFrameError {
@@ -139,7 +150,7 @@ export async function* watchRun(
         continue;
       }
 
-      const frame = frameOf(event.payload, event.seq);
+      const frame = frameOf(event);
       if (!frame.ok) {
         yield broken(frame.error);
 
