@@ -36,7 +36,7 @@ const ALLOWED: Record<string, string[]> = {
   ],
   "apps/api/package.json": ["@msa/core", "fastify"],
   "apps/cli/package.json": ["@msa/core", "@types/better-sqlite3", "better-sqlite3"],
-  "packages/core/package.json": ["@mozilla/readability", "@types/better-sqlite3", "better-sqlite3", "jsonc-parser", "linkedom", "pino", "robots-parser", "undici", "zod"],
+  "packages/core/package.json": ["@mozilla/readability", "@opentelemetry/api", "@opentelemetry/context-async-hooks", "@opentelemetry/resources", "@opentelemetry/sdk-trace-base", "@opentelemetry/sdk-trace-node", "@types/better-sqlite3", "better-sqlite3", "jsonc-parser", "linkedom", "pino", "robots-parser", "undici", "zod"],
 };
 
 describe("package contract", () => {

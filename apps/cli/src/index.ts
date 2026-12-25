@@ -20,6 +20,7 @@ import {
   createRun,
   createSemaphore,
   createSystemClock,
+  createTelemetry,
   describeEvent,
   err,
   exitCodeFor,
@@ -27,6 +28,7 @@ import {
   expectedRunOf,
   inspectRun,
   loadConfig,
+  loadOtelSdk,
   markdownOf,
   maskSecrets,
   migrateDatabase,
@@ -46,6 +48,7 @@ import {
   searchEndpointOf,
   searchKeyOf,
   sha256Hex,
+  telemetryConfigOf,
 } from "@msa/core";
 import type {
   AppError,
@@ -428,6 +431,21 @@ function spendOf(config: Config): Result<{ apiKey: string; llm: LlmPort }, AppEr
 async function driveRun(params: DriveParams): Promise<number> {
   const { store, config, stores, apiKey, llm, runId } = params;
   const clock = createSystemClock();
+  // Tracing is read once, at the top of the run: an endpoint that is not a URL is
+  // a config mistake, and the run refuses it here rather than at the first span.
+  const telemetryConfig = telemetryConfigOf(process.env);
+  if (!telemetryConfig.ok) {
+    return report(telemetryConfig.error);
+  }
+  const logger = runLogger(config, runId);
+  const telemetry = createTelemetry({
+    config: telemetryConfig.value,
+    warn: (message, fields) => {
+      logger.warn(message, fields);
+    },
+    load: loadOtelSdk,
+  });
+  await telemetry.start();
   // One registry per run, not per process: a `run.metrics` event claims what *this*
   // run saw, and a process-wide registry would answer for every run the process
   // ever held. The retrieval counts into the same one, so a run's log and its
@@ -449,6 +467,7 @@ async function driveRun(params: DriveParams): Promise<number> {
     llm,
     clock,
     config,
+    telemetry,
   });
   if (!steps.ok) {
     return report(steps.error);
@@ -492,7 +511,6 @@ async function driveRun(params: DriveParams): Promise<number> {
   };
   process.on("SIGINT", onSigint);
 
-  const logger = runLogger(config, runId);
   // The lease a resumer reads: while this process lives, its log keeps moving, so
   // a `run resume` here would be refused instead of racing a second writer.
   const beat = (): void => {
@@ -519,11 +537,15 @@ async function driveRun(params: DriveParams): Promise<number> {
       llmSlots: slots.value,
       signal: controller.signal,
       ledger: createRunLedger({ registry }),
+      telemetry,
     });
   } finally {
     clearInterval(heartbeat);
     process.off("SIGINT", onSigint);
     watcher.stop();
+    // The exporter may still hold spans; a shutdown is how they land before the
+    // process exits. It cannot fail the run.
+    await telemetry.shutdown();
     // The last events land after the pipeline's last await, so the tail is
     // printed here rather than waited for by the timer.
     watcher.drain();

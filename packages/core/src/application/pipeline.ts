@@ -22,6 +22,7 @@ import type { RunStatus } from "../domain/status.js";
 import type { Clock } from "../ports/clock.js";
 import type { RunLedgerPort } from "../ports/run-ledger.js";
 import type { RunStore } from "../ports/run-store.js";
+import type { Telemetry } from "../ports/telemetry.js";
 
 import type { PipelineSteps, RetrieveCallResult, StepCall, VerifyCallResult } from "./pipeline-steps.js";
 import { cancelledWhileWaiting, delayFor, retriesFor, retryClassOf } from "./retry.js";
@@ -96,6 +97,11 @@ export interface PipelineDeps {
   readonly ledger?: RunLedgerPort;
   /** The run was asked to stop: steps see it, waits honour it, the status says so. */
   readonly signal?: AbortSignal | undefined;
+  /**
+   * Where the run's span goes. Absent in tests and in a build with no endpoint,
+   * where the four wrappers are the identity and a span costs nothing (ADR-0024).
+   */
+  readonly telemetry?: Telemetry | undefined;
 }
 
 export interface PipelineOutcome {
@@ -213,7 +219,7 @@ function degradesIn(runs: RunStore, runId: string): number {
   return events.ok ? events.value.filter((event) => event.payload.type === "run.degraded").length : 0;
 }
 
-export async function runPipeline(
+async function drivePipeline(
   runId: string,
   deps: PipelineDeps,
 ): Promise<Result<PipelineOutcome, AppError>> {
@@ -873,4 +879,28 @@ async function underSlot<T>(
 
 function evidenceOf(result: RetrieveCallResult): readonly DocumentedItem[] {
   return result.outcome === "failed" ? [] : result.evidence;
+}
+
+/**
+ * The run, under a span when one is configured.
+ *
+ * The wrapper adds nothing to the schedule: `drivePipeline` is the same function
+ * it always was, and the span exists so the steps inside it have a parent to hang
+ * from. The description carries the status the log settled on, which is the only
+ * fact about a run a trace is allowed to state twice (ADR-0012 is still the judge).
+ */
+export async function runPipeline(
+  runId: string,
+  deps: PipelineDeps,
+): Promise<Result<PipelineOutcome, AppError>> {
+  const telemetry = deps.telemetry;
+  if (telemetry === undefined) {
+    return drivePipeline(runId, deps);
+  }
+
+  return telemetry.withRun(
+    { runId },
+    () => drivePipeline(runId, deps),
+    (outcome) => (outcome.ok ? { outcome: outcome.value.status } : { code: outcome.error.code }),
+  );
 }

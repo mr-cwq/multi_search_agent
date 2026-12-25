@@ -16,6 +16,10 @@
   },
   "dependencies": {
     "@mozilla/readability": "0.6.0",
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/resources": "2.12.2",
+    "@opentelemetry/sdk-trace-base": "2.12.2",
+    "@opentelemetry/sdk-trace-node": "2.12.2",
     "better-sqlite3": "^13.2.0",
     "jsonc-parser": "^3.3.1",
     "linkedom": "0.18.15",
@@ -25,6 +29,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@opentelemetry/context-async-hooks": "^3.2.0",
     "@types/better-sqlite3": "^9.6.0"
   }
 }

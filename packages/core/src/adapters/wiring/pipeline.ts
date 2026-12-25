@@ -3,6 +3,7 @@ import type { Result } from "../../domain/result.js";
 import type { AppError } from "../../domain/errors.js";
 import { pricingOf } from "../../domain/pricing.js";
 import type { PricingTable } from "../../domain/pricing.js";
+import type { StepOutcome } from "../../domain/run-event.js";
 import type { Config } from "../../contracts/config.js";
 import type { Clock } from "../../ports/clock.js";
 import type { LlmPort } from "../../ports/llm.js";
@@ -10,10 +11,12 @@ import type { RunStore } from "../../ports/run-store.js";
 import type { StepOutputStore } from "../../ports/step-output-store.js";
 import { runPlanStep } from "../../application/plan-step.js";
 import type { PipelineSteps } from "../../application/pipeline-steps.js";
+import type { PoliteFetcher } from "../../application/polite-fetch.js";
 import { runRetrieveStep } from "../../application/retrieve-step.js";
 import type { RetrieveDeps } from "../../application/retrieve.js";
 import { runSynthesizeStep } from "../../application/synthesize-step.js";
 import { runVerifyStep } from "../../application/verify-step.js";
+import type { StepSpanInfo, Telemetry } from "../../ports/telemetry.js";
 import { sha256Hex } from "../ids/hash.js";
 
 /**
@@ -36,6 +39,61 @@ export interface PipelineStepsWiring {
   readonly clock: Clock;
   readonly config: Config;
   readonly signal?: AbortSignal | undefined;
+  /**
+   * Where a step, a model call and a page fetch go when tracing is on. Absent in
+   * a build with no endpoint — the wrappers then cost a function call each.
+   */
+  readonly telemetry?: Telemetry | undefined;
+}
+
+/**
+ * A step runner under its span. The span names the step *logically* — `plan`,
+ * `retrieve@1`, `synthesize@2`, `support-gate@1` — because the event's step id is
+ * minted by the runner while it works, and a span cannot wait for its own name.
+ */
+function tracedStep<T extends { readonly outcome: StepOutcome }>(
+  telemetry: Telemetry | undefined,
+  info: StepSpanInfo,
+  fn: () => Promise<Result<T, AppError>>,
+): Promise<Result<T, AppError>> {
+  if (telemetry === undefined) {
+    return fn();
+  }
+
+  return telemetry.withStep(info, fn, (ran) =>
+    ran.ok ? { outcome: ran.value.outcome } : { outcome: "failed", code: ran.error.code },
+  );
+}
+
+/** The model, with one span per call. The step it belongs to is the active one. */
+function tracedLlm(llm: LlmPort, telemetry: Telemetry | undefined, model: string): LlmPort {
+  if (telemetry === undefined) {
+    return llm;
+  }
+
+  return {
+    complete: (request) =>
+      telemetry.withLlmCall({ model }, () => llm.complete(request), (ran) =>
+        ran.ok ? { outcome: "succeeded" } : { outcome: "failed", code: ran.error.code },
+      ),
+  };
+}
+
+/** The politeness gate, with one span per page it fetches. */
+function tracedFetcher(
+  fetcher: Pick<PoliteFetcher, "fetch">,
+  telemetry: Telemetry | undefined,
+): Pick<PoliteFetcher, "fetch"> {
+  if (telemetry === undefined) {
+    return fetcher;
+  }
+
+  return {
+    fetch: (target, signal) =>
+      telemetry.withFetch({ target: target.url }, () => fetcher.fetch(target, signal), (ran) =>
+        ran.ok ? { outcome: "succeeded" } : { outcome: "failed", code: ran.error.code },
+      ),
+  };
 }
 
 export function createPipelineSteps(wiring: PipelineStepsWiring): Result<PipelineSteps, AppError> {
@@ -45,41 +103,54 @@ export function createPipelineSteps(wiring: PipelineStepsWiring): Result<Pipelin
   }
 
   const table: PricingTable = pricing.value;
-  const research = { llm: wiring.llm, rewriter: wiring.retrieval.rewriter };
+  const telemetry = wiring.telemetry;
+  const llm = tracedLlm(wiring.llm, telemetry, wiring.config.model);
+  const research = { llm, rewriter: wiring.retrieval.rewriter };
+  const retrieval: RetrieveDeps = {
+    ...wiring.retrieval,
+    fetcher: tracedFetcher(wiring.retrieval.fetcher, telemetry),
+  };
   const priced = { table, model: wiring.config.model };
 
   return ok({
     plan: (input) =>
-      runPlanStep(
-        { runId: input.runId, question: input.question, ...(input.signal === undefined ? {} : { signal: input.signal }) },
-        {
-          runs: wiring.runs,
-          outputs: wiring.outputs,
-          research,
-          clock: wiring.clock,
-          hash: sha256Hex,
-          pricing: priced,
-          ...(wiring.signal === undefined ? {} : { signal: wiring.signal }),
-        },
+      tracedStep(telemetry, { runId: input.runId, stepId: "plan", kind: "plan" }, () =>
+        runPlanStep(
+          { runId: input.runId, question: input.question, ...(input.signal === undefined ? {} : { signal: input.signal }) },
+          {
+            runs: wiring.runs,
+            outputs: wiring.outputs,
+            research,
+            clock: wiring.clock,
+            hash: sha256Hex,
+            pricing: priced,
+            ...(wiring.signal === undefined ? {} : { signal: wiring.signal }),
+          },
+        ),
       ),
 
     retrieve: (input) =>
-      runRetrieveStep(
-        {
-          runId: input.runId,
-          round: input.round,
-          queries: input.queries,
-          upstreamHash: input.upstreamHash,
-          ...(input.signal === undefined ? {} : { signal: input.signal }),
-        },
-        {
-          runs: wiring.runs,
-          outputs: wiring.outputs,
-          retrieval: wiring.retrieval,
-          clock: wiring.clock,
-          hash: sha256Hex,
-          ...(wiring.signal === undefined ? {} : { signal: wiring.signal }),
-        },
+      tracedStep(
+        telemetry,
+        { runId: input.runId, stepId: `retrieve@${String(input.round)}`, kind: "retrieve" },
+        () =>
+          runRetrieveStep(
+            {
+              runId: input.runId,
+              round: input.round,
+              queries: input.queries,
+              upstreamHash: input.upstreamHash,
+              ...(input.signal === undefined ? {} : { signal: input.signal }),
+            },
+            {
+              runs: wiring.runs,
+              outputs: wiring.outputs,
+              retrieval,
+              clock: wiring.clock,
+              hash: sha256Hex,
+              ...(wiring.signal === undefined ? {} : { signal: wiring.signal }),
+            },
+          ),
       ).then((ran) =>
         ran.ok
           ? ok({
@@ -97,25 +168,30 @@ export function createPipelineSteps(wiring: PipelineStepsWiring): Result<Pipelin
       ),
 
     synthesize: (input) =>
-      runSynthesizeStep(
-        {
-          runId: input.runId,
-          round: input.round,
-          pass: input.pass,
-          outline: input.outline,
-          upstreamHash: input.upstreamHash,
-          affordable: input.affordable,
-          ...(input.signal === undefined ? {} : { signal: input.signal }),
-        },
-        {
-          runs: wiring.runs,
-          outputs: wiring.outputs,
-          llm: wiring.llm,
-          clock: wiring.clock,
-          hash: sha256Hex,
-          pricing: priced,
-          ...(wiring.signal === undefined ? {} : { signal: wiring.signal }),
-        },
+      tracedStep(
+        telemetry,
+        { runId: input.runId, stepId: `synthesize@${String(input.pass)}`, kind: "synthesize" },
+        () =>
+          runSynthesizeStep(
+            {
+              runId: input.runId,
+              round: input.round,
+              pass: input.pass,
+              outline: input.outline,
+              upstreamHash: input.upstreamHash,
+              affordable: input.affordable,
+              ...(input.signal === undefined ? {} : { signal: input.signal }),
+            },
+            {
+              runs: wiring.runs,
+              outputs: wiring.outputs,
+              llm,
+              clock: wiring.clock,
+              hash: sha256Hex,
+              pricing: priced,
+              ...(wiring.signal === undefined ? {} : { signal: wiring.signal }),
+            },
+          ),
       ).then((ran) =>
         ran.ok
           ? ok({
@@ -134,22 +210,27 @@ export function createPipelineSteps(wiring: PipelineStepsWiring): Result<Pipelin
     // pipeline port is a promise because every other step is one. Wrapping it here
     // is the only place that shape is borrowed.
     verify: (input) =>
-      Promise.resolve(
-        runVerifyStep(
-          {
-            runId: input.runId,
-            upstreamHash: input.upstreamHash,
-            pass: input.pass,
-            round: input.round,
-          },
-          {
-            runs: wiring.runs,
-            outputs: wiring.outputs,
-            evidence: wiring.retrieval.store,
-            clock: wiring.clock,
-            hash: sha256Hex,
-          },
-        ),
+      tracedStep(
+        telemetry,
+        { runId: input.runId, stepId: `support-gate@${String(input.pass)}`, kind: "support-gate" },
+        () =>
+          Promise.resolve(
+            runVerifyStep(
+              {
+                runId: input.runId,
+                upstreamHash: input.upstreamHash,
+                pass: input.pass,
+                round: input.round,
+              },
+              {
+                runs: wiring.runs,
+                outputs: wiring.outputs,
+                evidence: wiring.retrieval.store,
+                clock: wiring.clock,
+                hash: sha256Hex,
+              },
+            ),
+          ),
       ).then((ran) =>
         ran.ok
           ? ok({
