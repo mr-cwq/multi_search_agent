@@ -1,4 +1,4 @@
-import { UNSUPPORTED_REASONS, failuresOf } from "@msa/core/browser";
+import { UNSUPPORTED_REASONS, failuresOf, markdownOf } from "@msa/core/browser";
 import type { AppErrorCode, Report, RunStatus, UnsupportedReason } from "@msa/core/browser";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactElement } from "react";
@@ -82,7 +82,7 @@ export function ReportView({ id, client }: { readonly id: string; readonly clien
       ) : null}
       {state.kind === "missing" ? <NotYet id={id} client={client} /> : null}
       {state.kind === "failed" ? <Unreadable failure={state.answer.failure} /> : null}
-      {state.kind === "report" ? <Document report={state.report} /> : null}
+      {state.kind === "report" ? <Document id={id} report={state.report} /> : null}
     </section>
   );
 }
@@ -396,7 +396,73 @@ function Refusals({ report }: { readonly report: Report }): ReactElement | null 
   );
 }
 
-function Document({ report }: { readonly report: Report }): ReactElement {
+/**
+ * The two ways out of this page: the Markdown a reader pastes, and the JSON a
+ * machine reads.
+ *
+ * Both are the same report the gate published — `markdownOf` is the function the CLI
+ * prints with, and the download is the route's own body, which is `reportJsonOf`'s
+ * string. Neither is assembled here, so a copy cannot disagree with `msa run report`.
+ *
+ * The clipboard can refuse: a browser without permission, a page not focused, a
+ * sandbox. When it does, the Markdown appears in a textarea the reader can select —
+ * a fallback that is a place to copy from rather than a second code path that
+ * formats the report differently.
+ */
+function Exports({ id, report }: { readonly id: string; readonly report: Report }): ReactElement {
+  const [copy, setCopy] = useState<{ readonly kind: "idle" | "copied" } | { readonly kind: "manual" }>({
+    kind: "idle",
+  });
+
+  const onCopy = (): void => {
+    const text = markdownOf(report);
+
+    void (async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        setCopy({ kind: "copied" });
+      } catch {
+        setCopy({ kind: "manual" });
+      }
+    })();
+  };
+
+  return (
+    <footer className={styles.exports}>
+      <div className={styles.exportRow}>
+        <button type="button" className={styles.toggle} onClick={onCopy}>
+          复制 Markdown
+        </button>
+        {/* A plain link with `download`: the browser fetches the route and names the
+         * file. Fetching it here and building a blob would be a second reader of the
+         * same bytes, and a second place for the filename to be wrong. */}
+        <a
+          className={styles.download}
+          href={`/runs/${encodeURIComponent(id)}/report`}
+          download={`run-${id}-report.json`}
+        >
+          下载 JSON
+        </a>
+        {copy.kind === "copied" ? <span className={styles.fact}>已复制</span> : null}
+        {copy.kind === "manual" ? (
+          <span className={styles.fact}>复制没成功；下面这段可以手动选走。</span>
+        ) : null}
+      </div>
+
+      {copy.kind === "manual" ? (
+        <textarea
+          className={styles.manual}
+          aria-label="报告的 Markdown"
+          readOnly
+          value={markdownOf(report)}
+          rows={8}
+        />
+      ) : null}
+    </footer>
+  );
+}
+
+function Document({ id, report }: { readonly id: string; readonly report: Report }): ReactElement {
   const [open, setOpen] = useState<number | null>(null);
   /**
    * The badge that opened the panel, held as an element rather than as "the badge
@@ -468,6 +534,7 @@ function Document({ report }: { readonly report: Report }): ReactElement {
             </ul>
           </section>
         ))}
+        <Exports id={id} report={report} />
       </div>
 
       {open === null ? null : (
