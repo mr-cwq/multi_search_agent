@@ -31,6 +31,8 @@ Single-context: one `GLOSSARY.md` plus `docs/adr/` at the repo root. See `docs/a
 
 ## Data
 
+- `GET /metrics` is Prometheus text and `GET /ui/metrics` is the *same fold* as JSON (`{build, families, counters, histograms}`, ADR-0028); `apps/api/test/metrics-json.test.ts` parses the text and fails if the two family sets drift. `/ui/metrics` is a read face, so it is `no-store` and GET-only — which is also why the metrics *page* lives at `/ui/signals` rather than there.
+
 - The run database is SQLite (`better-sqlite3`), created and upgraded by `msa db migrate` (default `./.msa/msa.sqlite`, override with `--db`). Migrations are code constants in `packages/core/src/adapters/sqlite/migrations.ts`, **append-only**: each applied migration's SQL is hashed into `schema_migrations`, and editing an applied one makes migration fail with `E_STORE_CONFLICT` instead of quietly diverging.
 - Writes are event-first inside one `BEGIN IMMEDIATE` transaction; `runs`/`steps` are a materialised projection of `run_events`. `projectEvent` remains the only judge of what a log means, so both stores reject the same illegal transitions.
 

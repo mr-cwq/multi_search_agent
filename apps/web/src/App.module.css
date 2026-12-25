@@ -41,12 +41,20 @@
   color: var(--ink-faint);
 }
 
+.nav {
+  display: flex;
+  gap: 1.25rem;
+  margin-top: 1rem;
+  font-size: 0.9375rem;
+}
+
 .unknown {
   margin-top: 3rem;
   padding: 1rem 1.25rem;
   border-left: 3px solid var(--tone-bad);
   background: var(--wash);
 }
+
 
 .unknownSentence {
   margin: 0;

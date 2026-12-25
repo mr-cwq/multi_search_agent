@@ -38,13 +38,17 @@ describe("the browser door is the same objects", () => {
     expect(door.RunSchema).toBe(barrel.RunSchema);
     expect(door.RunSnapshotSchema).toBe(barrel.RunSnapshotSchema);
     expect(door.StepSchema).toBe(barrel.StepSchema);
+    expect(door.RunEventSchema).toBe(barrel.RunEventSchema);
     expect(door.RunEventPayloadSchema).toBe(barrel.RunEventPayloadSchema);
+    expect(door.MetricsReportSchema).toBe(barrel.MetricsReportSchema);
     expect(door.ReportAnswerSchema).toBe(barrel.ReportAnswerSchema);
     expect(door.ReportStatsSchema).toBe(barrel.ReportStatsSchema);
     expect(door.ClaimSchema).toBe(barrel.ClaimSchema);
     expect(door.CitationSchema).toBe(barrel.CitationSchema);
     expect(door.describeEvent).toBe(barrel.describeEvent);
     expect(door.usageOf).toBe(barrel.usageOf);
+    expect(door.failuresOf).toBe(barrel.failuresOf);
+    expect(door.stepTimingsOf).toBe(barrel.stepTimingsOf);
     expect(door.categoryOf).toBe(barrel.categoryOf);
   });
 

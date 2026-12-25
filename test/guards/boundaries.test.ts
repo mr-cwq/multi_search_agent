@@ -143,9 +143,9 @@ describe("the browser door is enforced by lint", () => {
     expect(outcome.output).toContain("must not reach a node built-in");
   }, SPAWN_TIMEOUT_MS);
 
-  it("allows the two use cases the door does open onto", () => {
+  it("allows the use cases the door does open onto", () => {
     const outcome = withBrowserProbe(
-      'export { describeEvent } from "./application/describe-event.js";\nexport { usageOf } from "./application/run-usage.js";\n',
+      'export { describeEvent } from "./application/describe-event.js";\nexport { usageOf } from "./application/run-usage.js";\nexport { failuresOf } from "./application/step-failures.js";\nexport { stepTimingsOf } from "./application/step-summary.js";\n',
       lintBrowserProbe,
     );
 

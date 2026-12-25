@@ -13,6 +13,7 @@ import {
 import type { Clock, RunStore, StepOutputStore } from "@msa/core";
 
 import { registerRunRoutes } from "./routes/runs.js";
+import { registerMetricsJsonRoutes } from "./routes/metrics-json.js";
 import { registerUi } from "./ui.js";
 
 /** Fastify marks schema failures with a `validation` array; nothing else does. */
@@ -107,6 +108,12 @@ export function buildServer(options: ServerOptions): FastifyInstance {
 
     return reply.type(PROMETHEUS_CONTENT_TYPE).send(collected.value.render());
   });
+
+  // The JSON face of the same fold (ADR-0028). Registered before the web prefix's
+  // wildcard for the same reason the API routes are: a static path must be answered by
+  // the route that owns it, and it is here rather than inside `registerUi` because the
+  // JSON face must answer even when no web build was shipped.
+  registerMetricsJsonRoutes(server, { store: options.store });
 
   registerRunRoutes(server, {
     store: options.store,

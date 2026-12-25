@@ -150,22 +150,77 @@ export function stepSummaryOf(
     };
   }
 
-  const event = events[endedIndex];
-  const payload = event?.payload as StepEndedPayload | undefined;
-  if (event === undefined || payload === undefined) {
+  const payload = events[endedIndex]?.payload as StepEndedPayload | undefined;
+  const span = stepSpan(events, stepId);
+
+  if (payload === undefined) {
     return { ...seed, outcome: "failed", attempts: fallback.attempts, ms: fallback.ms, microUsd: 0 };
   }
-
-  const startedAt = startedAtOf(events, endedIndex, stepId);
-  const ms = startedAt === undefined ? fallback.ms : Math.max(event.at - startedAt, 0);
 
   return {
     ...seed,
     outcome: payload.outcome,
     attempts: payload.attempts,
-    ms,
+    ms: span?.ms ?? fallback.ms,
     microUsd: payload.usage?.microUsd ?? 0,
     ...(payload.code === undefined ? {} : { code: payload.code }),
     ...(payload.detail === undefined ? {} : { detail: maskedLocations(payload.detail) }),
   };
+}
+
+/** The attempt's own boundaries, as the log recorded them. */
+export interface StepSpan {
+  /** Index of the `step.ended` this span ends at. */
+  readonly endedIndex: number;
+  /** `ended.at - started.at`, floored at zero so a clock step backwards cannot make time run backwards. */
+  readonly ms: number;
+}
+
+/**
+ * How long one step's last attempt took, or `null` when the log has no end for it.
+ *
+ * `null` rather than `0`: a step still running, or one whose `step.ended` never
+ * reached the log, has no duration — and a reader that drew `0` would be claiming the
+ * step took no time. This is the same window `stepSummaryOf` measures (both ask
+ * `startedAtOf`), extracted so the timeline and the summary line cannot disagree about
+ * when an attempt began.
+ */
+export function stepSpan(events: readonly RunEvent[], stepId: string): StepSpan | null {
+  const endedIndex = endedIndexOf(events, stepId);
+  if (endedIndex === -1) {
+    return null;
+  }
+
+  const ended = events[endedIndex];
+  const startedAt = startedAtOf(events, endedIndex, stepId);
+  if (ended === undefined || startedAt === undefined) {
+    return null;
+  }
+
+  return { endedIndex, ms: Math.max(ended.at - startedAt, 0) };
+}
+
+/** One step's duration, for a reader that draws bars rather than prose. */
+export interface StepTiming {
+  readonly stepId: string;
+  /** `null` when the log carries no end for this step, so nothing may be drawn as zero. */
+  readonly ms: number | null;
+}
+
+/**
+ * Every step's duration, in the order the steps were created.
+ *
+ * A projection's `createdAt` says when the step was made, not how long it took; the
+ * duration is the distance between its own start and its own `step.ended`, which is
+ * what a log can prove and a bar may therefore show.
+ */
+export function stepTimingsOf(
+  steps: readonly { readonly id: string }[],
+  events: readonly RunEvent[],
+): readonly StepTiming[] {
+  return steps.map((step) => {
+    const span = stepSpan(events, step.id);
+
+    return { stepId: step.id, ms: span === null ? null : span.ms };
+  });
 }

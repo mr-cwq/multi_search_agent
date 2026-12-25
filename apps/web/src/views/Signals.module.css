@@ -1,0 +1,111 @@
+.section {
+  margin-top: 2rem;
+}
+
+.heading {
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+.loading {
+  margin: 0;
+  color: var(--ink-faint);
+}
+
+.build {
+  margin: 0 0 1.5rem;
+  max-width: 48rem;
+  font-size: 0.9375rem;
+  color: var(--ink-soft);
+}
+
+.jsonNote {
+  display: block;
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  color: var(--ink-faint);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.caption {
+  caption-side: top;
+  padding-bottom: 0.5rem;
+  text-align: left;
+  font-size: 0.8125rem;
+  color: var(--ink-faint);
+}
+
+.table th {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--ink-faint);
+}
+
+.table td {
+  padding: 0.5rem 0.75rem 0.5rem 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+
+.help {
+  width: 100%;
+  color: var(--ink-soft);
+}
+
+.buckets td {
+  padding-top: 0;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--ink-faint);
+}
+
+.bucketLabels {
+  margin-right: 0.75rem;
+}
+
+.bucket {
+  margin-right: 0.75rem;
+  white-space: nowrap;
+}
+
+.number {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  max-width: 44rem;
+  padding: 1.5rem;
+  border: 1px solid var(--rule);
+  background: var(--wash);
+}
+
+.emptySentence {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.emptyNote {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--ink-soft);
+}
+
+.footnote {
+  margin: 1rem 0 0;
+  max-width: 48rem;
+  font-size: 0.8125rem;
+  color: var(--ink-faint);
+}

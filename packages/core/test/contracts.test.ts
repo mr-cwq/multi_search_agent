@@ -5,10 +5,12 @@ import {
   CITATION_KEYS,
   CONTRACTED_EVENT_TYPES,
   EVIDENCE_KEYS,
+  MetricsReportSchema,
   RUN_EVENT_TYPES,
   RUN_KEYS,
   RUN_SNAPSHOT_KEYS,
   STEP_KEYS,
+  RunEventSchema,
   RunSnapshotSchema,
   parseCitation,
   parseClaim,
@@ -280,6 +282,71 @@ describe("the run snapshot a browser receives", () => {
     expect([...RUN_SNAPSHOT_KEYS].sort()).toEqual(
       ["lastSeq", "metricsReported", "run", "steps"].sort(),
     );
+  });
+});
+
+describe("the event envelope a browser receives", () => {
+  const validEvent = {
+    eventId: "ev_a1",
+    at: 1766400000000,
+    runId: "run_01",
+    seq: 3,
+    payload: { type: "run.status", status: "running" },
+  };
+
+  it("accepts a line of the log with its seq and its clock", () => {
+    expect(RunEventSchema.safeParse(validEvent).success).toBe(true);
+  });
+
+  it("refuses a line whose payload is unknown, rather than printing an empty row", () => {
+    const parsed = RunEventSchema.safeParse({
+      ...validEvent,
+      payload: { type: "run.teleported", status: "running" },
+    });
+
+    expect(parsed.success).toBe(false);
+  });
+
+  it("refuses a line with no seq, because the timeline is ordered by it", () => {
+    const withoutSeq: Record<string, unknown> = { ...validEvent };
+    delete withoutSeq["seq"];
+
+    expect(RunEventSchema.safeParse(withoutSeq).success).toBe(false);
+  });
+});
+
+describe("the metrics report a browser receives", () => {
+  const validReport = {
+    build: { version: "0.1.0", node: "v26.15.0" },
+    families: [{ name: "msa_source_hit_total", type: "counter", help: "Search hits per source." }],
+    counters: [{ family: "msa_source_hit_total", labels: { source: "tavily" }, value: 2 }],
+    histograms: [],
+  };
+
+  it("accepts the four blocks ADR-0028 fixes", () => {
+    expect(MetricsReportSchema.safeParse(validReport).success).toBe(true);
+  });
+
+  it("admits `untyped`, because that is a family the text can carry without a # TYPE", () => {
+    const untyped = {
+      ...validReport,
+      families: [{ name: "msa_foreign", type: "untyped", help: "" }],
+    };
+
+    expect(MetricsReportSchema.safeParse(untyped).success).toBe(true);
+  });
+
+  it("refuses a type the exposition format does not have", () => {
+    const wrong = {
+      ...validReport,
+      families: [{ name: "msa_source_hit_total", type: "summary", help: "" }],
+    };
+
+    expect(MetricsReportSchema.safeParse(wrong).success).toBe(false);
+  });
+
+  it("is strict, so a second shape of the same family is a loud mismatch", () => {
+    expect(MetricsReportSchema.safeParse({ ...validReport, scrapedAt: 1 }).success).toBe(false);
   });
 });
 

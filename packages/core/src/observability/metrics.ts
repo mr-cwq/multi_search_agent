@@ -1,7 +1,12 @@
 import { appError } from "../domain/errors.js";
 import type { MetricKind } from "../domain/metric-inventory.js";
 import { COUNTER_SUFFIX, METRIC_NAMESPACE, isMetricName } from "../domain/metrics.js";
-import type { CounterSample, HistogramSample, MetricsSnapshot } from "../domain/metrics.js";
+import type {
+  CounterSample,
+  HistogramSample,
+  MetricsReport,
+  MetricsSnapshot,
+} from "../domain/metrics.js";
 
 export type { MetricKind } from "../domain/metric-inventory.js";
 
@@ -305,6 +310,25 @@ export class MetricsRegistry {
     }
 
     return lines.length === 0 ? "" : `${lines.join("\n")}\n`;
+  }
+
+  /**
+   * The same numbers as {@link render}, in the shape a JSON reader wants (ADR-0028).
+   *
+   * One method, not two folds: `families`, `counters` and `histograms` are read off the
+   * same filtered list `render` writes its `# TYPE` lines from, so "the two read faces
+   * say the same thing" is a property of this file rather than of a test that would
+   * have to catch them drifting. The `build` block is the caller's, because only the
+   * process knows which binary it is running.
+   */
+  report(build: MetricsReport["build"]): MetricsReport {
+    const snapshot = this.snapshot();
+    const families = [...this.#families.values()]
+      .filter(hasSamples)
+      .sort((left, right) => compareNames(left.name, right.name))
+      .map((family) => ({ name: family.name, type: family.kind, help: family.help }));
+
+    return { build, families, counters: snapshot.counters, histograms: snapshot.histograms };
   }
 
   /**

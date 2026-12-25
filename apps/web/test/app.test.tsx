@@ -23,6 +23,24 @@ afterEach(() => {
   window.history.replaceState(null, "", ORIGINAL_PATH);
 });
 
+const RUN = {
+  id: "run_42",
+  question: "how does sqlite fts5 rank a match",
+  status: "running",
+  createdAt: 1_766_400_000_000,
+  constraints: { maxRounds: 2, budgetUsd: 0.3 },
+};
+
+/** One run, one event: enough for the detail page to be a page rather than an error. */
+const DETAIL = {
+  run: RUN,
+  steps: [],
+  lastSeq: 1,
+  events: [
+    { eventId: "e1", at: RUN.createdAt, runId: RUN.id, seq: 1, payload: { type: "run.created", run: RUN } },
+  ],
+};
+
 describe("the read surface", () => {
   it("opens on a page that says what it is", async () => {
     render(<App client={clientAnswering({ runs: [] })} />);
@@ -36,12 +54,18 @@ describe("the read surface", () => {
   it("answers a pasted /ui/runs/<id> without anyone having clicked through", async () => {
     window.history.replaceState(null, "", "/ui/runs/run_42");
 
-    render(<App client={clientAnswering({ runs: [] })} />);
+    render(<App client={clientAnswering(DETAIL)} />);
 
-    expect(await screen.findByText("run_42")).toBeDefined();
+    expect(await screen.findByText(RUN.question)).toBeDefined();
     // The list is not what answered: the detail page is.
     expect(screen.queryByRole("heading", { name: "跑过什么" })).toBeNull();
     expect(screen.getByRole("link", { name: "回到列表" }).getAttribute("href")).toBe("/ui/");
+  });
+
+  it("reaches the metrics page from the nav, and the nav says where it is", () => {
+    render(<App client={clientAnswering({ runs: [] })} />);
+
+    expect(screen.getByRole("link", { name: "指标" }).getAttribute("href")).toBe("/ui/signals");
   });
 
   it("says so, rather than guessing, when the address is not one of its pages", () => {

@@ -8,6 +8,7 @@ import { STEP_REOPEN_CAUSES, DEGRADE_REASONS, RETRY_CLASSES, STEP_OUTCOMES } fro
 import type {
   RunCreatedPayload,
   RunDegradedPayload,
+  RunEvent,
   RunEventPayload,
   RunHeartbeatPayload,
   RunMetricsPayload,
@@ -166,3 +167,21 @@ export const CONTRACTED_EVENT_TYPES: readonly string[] = RunEventPayloadSchema.o
 export function parseRunEventPayload(input: unknown): Result<RunEventPayload, AppError> {
   return parseWithSchema(RunEventPayloadSchema, "run event payload", input);
 }
+
+/**
+ * One line of a run's log, as `GET /runs/:id` hands it over: the draft plus what the
+ * store assigned.
+ *
+ * A browser reads the timeline out of this and hands every event to `describeEvent`,
+ * which is the whole reason the envelope has a schema at all: a page that validated
+ * only the payload would print a line whose `seq` or `at` was missing.
+ */
+export const RunEventSchema = z
+  .object({
+    eventId: z.string().min(1),
+    at: z.number().int().nonnegative(),
+    runId: z.string().min(1),
+    seq: z.number().int().min(1),
+    payload: RunEventPayloadSchema,
+  })
+  .strict() satisfies z.ZodType<RunEvent>;

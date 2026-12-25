@@ -15,6 +15,8 @@
  * snapshot is the only place metrics enter the log at all (ADR-0023).
  */
 
+import type { MetricKind } from "./metric-inventory.js";
+
 /** One namespace per process, so a scrape from two services cannot collide. */
 export const METRIC_NAMESPACE = "msa_";
 
@@ -67,6 +69,36 @@ export interface HistogramSample {
 
 /** Everything one registry has seen, in the order a reader can trust: family, then labels. */
 export interface MetricsSnapshot {
+  readonly counters: readonly CounterSample[];
+  readonly histograms: readonly HistogramSample[];
+}
+
+/**
+ * What a family *is*, as opposed to what its samples say (ADR-0028).
+ *
+ * `type` is the `# TYPE` line in another notation, and it can be `untyped` because
+ * that is a legal answer in the text vocabulary: a family the exposition carries
+ * without a `# TYPE` is not a family the reader may throw away. This build's registry
+ * always knows a registered family's kind, so `untyped` is a value the shape admits
+ * rather than one it produces today — dropping the possibility instead would mean the
+ * JSON and the text could not be compared by type at all.
+ */
+export interface MetricFamilyInfo {
+  readonly name: string;
+  readonly type: MetricKind | "untyped";
+  readonly help: string;
+}
+
+/**
+ * The exposition as JSON: ADR-0028's second shape.
+ *
+ * Same fold, same families, same samples as the text `render()` writes — the two are
+ * read off one registry, which is what makes "the families agree" a fact rather than a
+ * coincidence two pieces of code maintain.
+ */
+export interface MetricsReport {
+  readonly build: { readonly version: string; readonly node: string };
+  readonly families: readonly MetricFamilyInfo[];
   readonly counters: readonly CounterSample[];
   readonly histograms: readonly HistogramSample[];
 }

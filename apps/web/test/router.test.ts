@@ -42,6 +42,13 @@ describe("which page an address asks for", () => {
   it("decodes an id that arrived percent-encoded", () => {
     expect(parseRoute("/ui/runs/run%2F01", "/ui/")).toEqual({ name: "run", id: "run/01" });
   });
+
+  it("reads the metrics page at `signals`, because `/ui/metrics` is the JSON face", () => {
+    // One address cannot answer two content types (ADR-0028), so the page takes its own
+    // name and tells the reader where the JSON is.
+    expect(parseRoute("/ui/signals", "/ui/")).toEqual({ name: "signals" });
+    expect(parseRoute("/ui/signals", "/ui/")).not.toEqual({ name: "unknown", path: "/ui/signals" });
+  });
 });
 
 describe("the mount the app is built for", () => {
@@ -58,6 +65,7 @@ describe("the address a link points at", () => {
   it("is absolute and under the mount", () => {
     expect(routeHref({ name: "runs" }, "/ui/")).toBe("/ui/");
     expect(routeHref({ name: "run", id: "run_01" }, "/ui/")).toBe("/ui/runs/run_01");
+    expect(routeHref({ name: "signals" }, "/ui/")).toBe("/ui/signals");
   });
 
   it("round-trips through the router", () => {

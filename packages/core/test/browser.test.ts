@@ -94,8 +94,15 @@ function readSource(path: string): string | null {
   }
 }
 
-/** The folders and the two files the door is allowed to open onto. */
-const ALLOWED_RELATIVE = /^\.\/(domain|contracts)\/|^\.\/application\/(describe-event|run-usage)\.js$/;
+/**
+ * The folders and the use cases the door is allowed to open onto.
+ *
+ * `application/` is a short allowlist rather than a folder because most of it is
+ * wiring: each name here is a pure function over domain types, and adding one is a
+ * deliberate edit to this line.
+ */
+const ALLOWED_RELATIVE =
+  /^\.\/(domain|contracts)\/|^\.\/application\/(describe-event|run-usage|step-failures|step-summary)\.js$/;
 const ALLOWED_PACKAGES: readonly string[] = ["zod"];
 
 const graph = closureOf("browser.ts", readSource);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, expect, it } from "vitest";
 
-import { MetricsRegistry, PROMETHEUS_CONTENT_TYPE, registerBuildInfo } from "../src/index.js";
+import { MetricsRegistry, MetricsReportSchema, PROMETHEUS_CONTENT_TYPE, registerBuildInfo } from "../src/index.js";
 import type { ParsedSample } from "../../../test/support/prometheus-text.js";
 import { parsePrometheusText, sampleNames } from "../../../test/support/prometheus-text.js";
 
@@ -397,3 +397,70 @@ describe("metrics registry", () => {
 function familiesCount(body: string): number {
   return parsePrometheusText(body).length;
 }
+
+describe("the registry's JSON report", () => {
+  function registryWithThreeKinds(): MetricsRegistry {
+    const registry = new MetricsRegistry();
+    const hits = registry.counter("msa_source_hit_total", "Search hits per source.", ["source"]);
+    hits.inc({ source: "tavily" });
+    hits.inc({ source: "tavily" });
+    const duration = registry.histogram("msa_run_duration_seconds", "How long a run took.", [], [1, 10]);
+    duration.observe(0.5);
+    registry.gauge("msa_build_info", "Build identity.", ["version"]).set(1, { version: "0.1.0" });
+
+    return registry;
+  }
+
+  it("names every family the text declares, with the same type and the same help", () => {
+    // One registry, two readers: the families in the JSON are the `# TYPE` lines the
+    // text writes, so "the two read faces agree" is not a second fold to maintain.
+    const registry = registryWithThreeKinds();
+    const report = registry.report({ version: "0.1.0", node: "v26.15.0" });
+
+    expect(report.families).toEqual(
+      parsePrometheusText(registry.render()).map((family) => ({
+        name: family.name,
+        type: family.type,
+        help: family.help,
+      })),
+    );
+  });
+
+  it("carries the same samples the snapshot does, and the build block it was given", () => {
+    const registry = registryWithThreeKinds();
+    const report = registry.report({ version: "0.1.0", node: "v26.15.0" });
+    const snapshot = registry.snapshot();
+
+    expect(report.counters).toEqual(snapshot.counters);
+    expect(report.histograms).toEqual(snapshot.histograms);
+    expect(report.build).toEqual({ version: "0.1.0", node: "v26.15.0" });
+  });
+
+  it("lists a gauge family but does not carry its value as a counter", () => {
+    // A gauge is "true as this is read" and never enters the ledger (ADR-0023), so it
+    // is a family with no samples here — the text keeps its value, the JSON says which
+    // family was declared. Dropping the family instead would make the two sets differ.
+    const report = registryWithThreeKinds().report({ version: "0.1.0", node: "v26.15.0" });
+
+    expect(report.families.map((family) => family.name)).toContain("msa_build_info");
+    expect(report.counters.map((sample) => sample.family)).not.toContain("msa_build_info");
+  });
+
+  it("leaves out a family nobody recorded, because a measurement nobody took is not zero", () => {
+    const registry = new MetricsRegistry();
+    registry.counter("msa_source_hit_total", "Search hits per source.", ["source"]);
+
+    expect(registry.report({ version: "0.1.0", node: "v26.15.0" })).toEqual({
+      build: { version: "0.1.0", node: "v26.15.0" },
+      families: [],
+      counters: [],
+      histograms: [],
+    });
+  });
+
+  it("reads back through the contract the browser validates with", () => {
+    const report = registryWithThreeKinds().report({ version: "0.1.0", node: "v26.15.0" });
+
+    expect(MetricsReportSchema.safeParse(report).success).toBe(true);
+  });
+});

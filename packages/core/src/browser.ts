@@ -63,12 +63,21 @@ export {
 /* The schemas. A response is validated with the schema the producing side wrote,
  * which is the only way "every response goes through zod" means anything. */
 export { RunSchema, RunSnapshotSchema, StepSchema } from "./contracts/run.js";
-export { RunEventPayloadSchema } from "./contracts/run-event.js";
+export { RunEventPayloadSchema, RunEventSchema } from "./contracts/run-event.js";
 export { CitationSchema, ClaimSchema, ReportAnswerSchema, ReportStatsSchema } from "./contracts/report.js";
+export { METRICS_JSON_PATH, MetricsReportSchema } from "./contracts/metrics-snapshot.js";
 
 /* One fact, one line: the timeline renders what `msa inspect` prints, because it
  * calls the same function. */
 export { describeEvent } from "./application/describe-event.js";
+
+/* Which steps failed and why: the same list `msa inspect failures` prints, codes and
+ * all. `detail` is not masked — masking is the printer's job, and this is not one. */
+export { failuresOf, type StepFailure } from "./application/step-failures.js";
+
+/* How long each step took, `null` where the log has no end for it, so a bar is never
+ * drawn for a duration nobody measured. */
+export { stepTimingsOf, type StepTiming } from "./application/step-summary.js";
 
 /* What a run has spent: a fold over the log, not a counter kept beside it. */
 export { usageOf } from "./application/run-usage.js";
@@ -78,4 +87,6 @@ export { usageOf } from "./application/run-usage.js";
  * TypeScript at all. */
 export type { RunEvent } from "./domain/run-event.js";
 export type { RunSnapshot } from "./domain/run-event.js";
+export type { Step } from "./domain/run.js";
 export type { Usage } from "./domain/usage.js";
+export type { CounterSample, HistogramSample, MetricFamilyInfo, MetricsReport } from "./domain/metrics.js";

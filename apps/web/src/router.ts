@@ -14,6 +14,7 @@
 export type Route =
   | { readonly name: "runs" }
   | { readonly name: "run"; readonly id: string }
+  | { readonly name: "signals" }
   | { readonly name: "unknown"; readonly path: string };
 
 /**
@@ -70,6 +71,13 @@ export function parseRoute(pathname: string, base: string = BASE): Route {
     return { name: "run", id: decodeURIComponent(second) };
   }
 
+  // `signals`, not `metrics`: `/ui/metrics` is the JSON face of the same fold
+  // (ADR-0028), and a page that took that address would be the one URL answering two
+  // content types. The page says where the JSON is; the address is the page's own.
+  if (first === "signals" && second === undefined) {
+    return { name: "signals" };
+  }
+
   return { name: "unknown", path: pathname };
 }
 
@@ -82,6 +90,8 @@ export function routeHref(route: Route, base: string = BASE): string {
       return `${root}/`;
     case "run":
       return `${root}/runs/${encodeURIComponent(route.id)}`;
+    case "signals":
+      return `${root}/signals`;
     case "unknown":
       return `${root}/`;
   }

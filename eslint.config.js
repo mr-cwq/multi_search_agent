@@ -150,8 +150,8 @@ export default tseslint.config(
   {
     // `browser.ts` is core's second public door, and what stands behind it must be
     // loadable in a page: no adapter, no port, no use case that reached for one, and
-    // no `node:`. Only three of the folders under `src` are allowed, and only two
-    // files inside `application`.
+    // no `node:`. Only three of the folders under `src` are allowed, and only the
+    // named files below inside `application` — each a pure function over domain types.
     //
     // The glob also covers `browser-probe.ts`, which `test/guards/boundaries.test.ts`
     // writes and deletes: a rule whose only proof is that nobody has broken it yet is
@@ -175,8 +175,11 @@ export default tseslint.config(
                 "./application/*",
                 "!./application/describe-event.js",
                 "!./application/run-usage.js",
+                "!./application/step-failures.js",
+                "!./application/step-summary.js",
               ],
-              message: "only describe-event and run-usage may cross the browser door",
+              message:
+                "only describe-event, run-usage, step-failures and step-summary may cross the browser door",
             },
           ],
         },

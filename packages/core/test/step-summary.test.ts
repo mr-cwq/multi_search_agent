@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { stepSummaryOf } from "../src/application/step-summary.js";
+import { stepSummaryOf, stepTimingsOf } from "../src/application/step-summary.js";
 import type { RunEvent } from "../src/domain/run-event.js";
 
 /**
@@ -182,5 +182,49 @@ describe("stepSummaryOf", () => {
 
     expect(summary.outcome).toBe("succeeded");
     expect(summary.ms).toBe(300);
+  });
+});
+
+describe("stepTimingsOf", () => {
+  it("measures each step against its own start and end, in the order the steps were made", () => {
+    const other = "plan-r1";
+    const events: RunEvent[] = [
+      created(1_000),
+      event(2, 1_010, { type: "step.status", stepId: other, status: "running", attempts: 1 }),
+      running(3, 1_100, 1),
+      event(4, 1_200, { type: "step.ended", stepId: other, outcome: "succeeded", attempts: 1 }),
+      ended(5, 1_400, 1, "succeeded"),
+    ];
+
+    expect(stepTimingsOf([{ id: other }, { id: STEP }], events)).toEqual([
+      { stepId: other, ms: 190 },
+      { stepId: STEP, ms: 300 },
+    ]);
+  });
+
+  it("says null rather than zero when a step never ended", () => {
+    // A bar of width zero would be a claim that the step took no time; a step whose
+    // `step.ended` never reached the log has no duration to draw at all.
+    const timings = stepTimingsOf([{ id: STEP }], [created(1_000), running(2, 1_100, 1)]);
+
+    expect(timings).toEqual([{ stepId: STEP, ms: null }]);
+  });
+
+  it("says null when the end is there but no start precedes it", () => {
+    // `step.created` is the start when nothing says `running`, so a log whose first
+    // line for this step is the end is the only way an end has no start — and even
+    // then the duration is unknown rather than zero.
+    const timings = stepTimingsOf([{ id: STEP }], [ended(2, 1_400, 1, "succeeded")]);
+
+    expect(timings[0]?.ms).toBeNull();
+  });
+
+  it("floors a negative gap at zero, so a clock that steps back cannot make time run backwards", () => {
+    const timings = stepTimingsOf(
+      [{ id: STEP }],
+      [created(1_000), running(2, 2_000, 1), ended(3, 1_500, 1, "succeeded")],
+    );
+
+    expect(timings).toEqual([{ stepId: STEP, ms: 0 }]);
   });
 });

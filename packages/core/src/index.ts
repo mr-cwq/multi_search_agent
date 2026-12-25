@@ -98,6 +98,7 @@ export const APP_NAME = "multi-search-agent";
 
 export const APP_VERSION = "0.1.0";
 export * from "./contracts/run-event.js";
+export * from "./contracts/metrics-snapshot.js";
 export * from "./application/describe-event.js";
 export * from "./application/run-usage.js";
 export * from "./domain/plan.js";
