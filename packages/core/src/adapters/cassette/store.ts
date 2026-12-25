@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 
-import type { Cassette, CassettePage, ExpectedRun } from "../../application/cassette.js";
+import type { Cassette, CassetteExchange, CassettePage, ExpectedRun } from "../../application/cassette.js";
 import { appError } from "../../domain/errors.js";
 import type { AppError } from "../../domain/errors.js";
 import { err, ok } from "../../domain/result.js";
@@ -90,6 +90,20 @@ export function openCassetteStore(dir: string): CassetteStore {
       writeCassette(dir, cassette, expected);
     },
   };
+}
+
+/**
+ * The provider exchanges of a cassette, without demanding its pages.
+ *
+ * A search-only replay (S4-09's `fixture` source) needs the recorded bodies and
+ * nothing else: requiring `pages.json` would turn "point it at a directory" into
+ * "point it at a complete recording", and the search leg is a question a cassette
+ * can answer on its own. Same file, same shape, one reader.
+ */
+export function loadSearchExchanges(dir: string): Result<readonly CassetteExchange[], AppError> {
+  const search = readJson<SearchFile>(join(dir, SEARCH_FILE));
+
+  return search.ok ? ok(search.value.exchanges) : search;
 }
 
 function readCassette(dir: string): Result<Cassette, AppError> {

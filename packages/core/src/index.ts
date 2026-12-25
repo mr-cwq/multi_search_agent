@@ -87,6 +87,8 @@ export * from "./adapters/cassette/transports.js";
 export * from "./adapters/time/clock.js";
 export * from "./adapters/rewrite/deterministic.js";
 export * from "./adapters/search/brave-search.js";
+export * from "./adapters/search/fixture-search.js";
+export * from "./adapters/wiring/search.js";
 export * from "./adapters/extract/readability-extractor.js";
 export * from "./adapters/wiring/live-retrieval.js";
 export * from "./contracts/run.js";

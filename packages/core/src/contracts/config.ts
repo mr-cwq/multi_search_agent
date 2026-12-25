@@ -20,6 +20,18 @@ export const LLM_KINDS = ["openai", "scripted"] as const;
 export type LlmKind = (typeof LLM_KINDS)[number];
 
 /**
+ * Which `SearchPort` a run searches with (S4-09).
+ *
+ * `brave` dials the provider; `fixture` replays a recorded cassette directory and is
+ * how a run is exercised end to end without a key or a socket. Both are production
+ * wiring — `fixture` is not a test flag, it is the answer to "show me this run
+ * again" — and the two are chosen by one field rather than by a code change.
+ */
+export const SEARCH_SOURCES = ["brave", "fixture"] as const;
+
+export type SearchSource = (typeof SEARCH_SOURCES)[number];
+
+/**
  * The effective configuration of one process. `apiKey`, `llmApiKey` and
  * `llmScript` are `null` unless the environment supplied them.
  */
@@ -29,6 +41,8 @@ export interface Config {
   readonly model: string;
   /** Which model port the run builds. `scripted` is a choice, not a test flag. */
   readonly llm: LlmKind;
+  /** Which search port the run builds (S4-09). */
+  readonly searchSource: SearchSource;
   readonly logLevel: LogLevel;
   readonly dataDir: string;
   readonly budgetUsd: number;
@@ -52,6 +66,12 @@ export interface Config {
    * should carry.
    */
   readonly searchEndpoint: string | null;
+  /**
+   * The cassette directory `searchSource: "fixture"` replays. Environment only, for
+   * the same reason `llmScript` is: which recording a machine holds is a fact about
+   * the machine, not about the repository's config.
+   */
+  readonly searchFixture: string | null;
 }
 
 export const CONFIG_DEFAULTS = {
@@ -59,6 +79,7 @@ export const CONFIG_DEFAULTS = {
   baseUrl: "https://api.openai.com/v1",
   model: "gpt-4o-mini",
   llm: "openai",
+  searchSource: "brave",
   logLevel: "info",
   dataDir: ".msa",
   budgetUsd: 0.3,
@@ -67,10 +88,19 @@ export const CONFIG_DEFAULTS = {
   llmApiKey: null,
   llmScript: null,
   searchEndpoint: null,
+  searchFixture: null,
 } as const satisfies Config;
 
 /** Fields a flag, an environment variable or the config file may supply. */
-export const CONFIG_FIELDS = ["baseUrl", "model", "llm", "logLevel", "dataDir", "budgetUsd"] as const;
+export const CONFIG_FIELDS = [
+  "baseUrl",
+  "model",
+  "llm",
+  "searchSource",
+  "logLevel",
+  "dataDir",
+  "budgetUsd",
+] as const;
 
 export type ConfigField = (typeof CONFIG_FIELDS)[number];
 
@@ -98,6 +128,13 @@ export const ConfigFileSchema = z
     baseUrl: z.url().optional(),
     model: z.string().min(1).optional(),
     llm: z.enum(LLM_KINDS).optional(),
+    /**
+     * A string, not an enum: the closed set is checked in `loadConfig`, where the
+     * refusal can name the field, the value and the alternatives. An enum here would
+     * reject the file with zod's wording and `E_INPUT_INVALID`, which is the code for
+     * "this file makes no sense" rather than "this value is not one of these".
+     */
+    searchSource: z.string().min(1).optional(),
     logLevel: z.enum(LOG_LEVELS).optional(),
     dataDir: z.string().min(1).optional(),
     budgetUsd: z.number().positive().optional(),
@@ -114,6 +151,7 @@ export const ConfigSchema = z
     baseUrl: z.url(),
     model: z.string().min(1),
     llm: z.enum(LLM_KINDS),
+    searchSource: z.enum(SEARCH_SOURCES),
     logLevel: z.enum(LOG_LEVELS),
     dataDir: z.string().min(1),
     budgetUsd: z.number().positive(),
@@ -122,6 +160,7 @@ export const ConfigSchema = z
     llmApiKey: z.string().min(1).nullable(),
     llmScript: z.string().min(1).nullable(),
     searchEndpoint: z.url().nullable(),
+    searchFixture: z.string().min(1).nullable(),
   })
   .strict() satisfies z.ZodType<Config>;
 
@@ -143,6 +182,15 @@ export const LLM_SCRIPT_ENV = "MSA_LLM_SCRIPT";
  * a stand-in search, so "one run, offline, end to end" was not expressible.
  */
 export const SEARCH_ENDPOINT_ENV = "MSA_SEARCH_ENDPOINT";
+
+/** The environment variable that names the source: `brave` or `fixture`. */
+export const SEARCH_SOURCE_ENV = "MSA_SEARCH_SOURCE";
+
+/**
+ * The environment variable that names the cassette directory the `fixture` search
+ * source replays. Required exactly when `searchSource` is `fixture`.
+ */
+export const SEARCH_FIXTURE_ENV = "MSA_SEARCH_FIXTURE";
 
 /**
  * The key a search cannot run without, or the input error that says so.

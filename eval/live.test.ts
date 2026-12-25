@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { createLiveRetrieval, retrieve } from "@msa/core";
+import { CONFIG_DEFAULTS, createLiveRetrieval, createSearchFromConfig, retrieve } from "@msa/core";
 import type { Retrieval } from "@msa/core";
 
 import { judgeFloors } from "./support/floors.js";
@@ -71,7 +71,21 @@ function selectQuestions(questions: readonly QuestionSpec[]): readonly QuestionS
 
 async function liveRun(question: string, key: string): Promise<{ run: Retrieval; bytes: ReturnType<typeof measuringMetrics>["bytes"] }> {
   const measured = measuringMetrics();
-  const deps = createLiveRetrieval({ apiKey: key, metrics: measured.metrics });
+  // The live gate dials the provider, so it names that source outright rather than
+  // inheriting whatever the machine's `MSA_SEARCH_SOURCE` happens to be: a gate that
+  // silently replayed a cassette when someone left the fixture set would report the
+  // web green without touching it.
+  const search = createSearchFromConfig({
+    ...CONFIG_DEFAULTS,
+    searchSource: "brave",
+    apiKey: key,
+  });
+
+  if (!search.ok) {
+    throw new Error(`${search.error.code}: ${search.error.message}`);
+  }
+
+  const deps = createLiveRetrieval({ search: search.value, metrics: measured.metrics });
   const run = await retrieve(question, undefined, deps);
 
   if (!run.ok) {

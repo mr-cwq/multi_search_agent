@@ -10,7 +10,6 @@ import {
   appError,
   beatRun,
   collectMetrics,
-  createBraveSearchPort,
   createCassetteCollector,
   createLlmFromConfig,
   createLiveRetrieval,
@@ -19,6 +18,7 @@ import {
   createRetrievalMetrics,
   createRunLedger,
   createRun,
+  createSearchFromConfig,
   createSemaphore,
   createSystemClock,
   createTelemetry,
@@ -51,8 +51,7 @@ import {
   runPipeline,
   scrubText,
   scrubbedLine,
-  searchEndpointOf,
-  searchKeyOf,
+  SEARCH_SOURCE_ENV,
   sha256Hex,
   telemetryConfigOf,
 } from "@msa/core";
@@ -64,6 +63,7 @@ import type {
   Logger,
   LogSink,
   Result,
+  SearchPort,
   SqliteEvidenceStore,
   SqliteRunStore,
   SqliteStepOutputStore,
@@ -121,6 +121,7 @@ const USAGE = [
   "  --out <path>           the cassette directory `eval record` writes, or the file `export` writes",
   "  --base-url <url>       LLM endpoint",
   "  --model <name>         model id",
+  "  --search-source <src>  brave | fixture (default: brave)",
   "  --log-level <level>    debug | info | warn | error",
   "  --data-dir <path>      where runs are stored",
   "  --budget-usd <amount>  per-run cost ceiling",
@@ -154,6 +155,7 @@ function parseCli(argv: readonly string[]) {
       out: { type: "string" },
       "base-url": { type: "string" },
       model: { type: "string" },
+      "search-source": { type: "string" },
       "log-level": { type: "string" },
       "data-dir": { type: "string" },
       "budget-usd": { type: "string" },
@@ -398,20 +400,25 @@ interface DriveParams {
   readonly store: SqliteRunStore;
   readonly config: Config;
   readonly stores: RunStores;
-  readonly apiKey: string;
+  readonly search: SearchPort;
   readonly llm: LlmPort;
   readonly runId: string;
 }
 
 /**
- * The door every command that spends has to pass: a search key and a model.
+ * The door every command that spends has to pass: a search source and a model.
  * Checked once, from the config, and only where the answer decides whether work
  * starts — a finished run is not asked for either.
+ *
+ * It hands back ports rather than a key, because since S4-09 "which search" is
+ * `config.searchSource` and the provider's key is only one of the two answers
+ * (`fixture` wants a directory instead). A command that took the key itself would
+ * have to know that, which is exactly the knowledge this function exists to hold.
  */
-function spendOf(config: Config): Result<{ apiKey: string; llm: LlmPort }, AppError> {
-  const key = searchKeyOf(config);
-  if (!key.ok) {
-    return key;
+function spendOf(config: Config): Result<{ search: SearchPort; llm: LlmPort }, AppError> {
+  const search = createSearchFromConfig(config);
+  if (!search.ok) {
+    return search;
   }
 
   const llm = createLlmFromConfig(config);
@@ -419,7 +426,7 @@ function spendOf(config: Config): Result<{ apiKey: string; llm: LlmPort }, AppEr
     return llm;
   }
 
-  return ok({ apiKey: key.value, llm: llm.value });
+  return ok({ search: search.value, llm: llm.value });
 }
 
 /**
@@ -437,7 +444,7 @@ function spendOf(config: Config): Result<{ apiKey: string; llm: LlmPort }, AppEr
  * should grow.
  */
 async function driveRun(params: DriveParams): Promise<number> {
-  const { store, config, stores, apiKey, llm, runId } = params;
+  const { store, config, stores, search, llm, runId } = params;
   const clock = createSystemClock();
   // Tracing is read once, at the top of the run: an endpoint that is not a URL is
   // a config mistake, and the run refuses it here rather than at the first span.
@@ -460,12 +467,12 @@ async function driveRun(params: DriveParams): Promise<number> {
   // ledger describe the same work.
   const registry = new MetricsRegistry();
   const retrieval = createLiveRetrieval({
-    apiKey,
+    // Where the search dials (and whether it dials at all) was decided by
+    // `createSearchFromConfig`, from `config.searchSource`. The wiring above this
+    // line takes a port and never asks which one it got.
+    search,
     store: stores.evidence,
     clock,
-    // Where the search dials is deployment shape, not a flag: an operator behind a
-    // proxy sets one variable and the run uses it.
-    endpoint: searchEndpointOf(config),
     metrics: createRetrievalMetrics(registry),
   });
   const steps = createPipelineSteps({
@@ -610,7 +617,7 @@ async function runStartCommand(values: Values): Promise<number> {
         store,
         config,
         stores,
-        apiKey: spend.value.apiKey,
+        search: spend.value.search,
         llm: spend.value.llm,
         runId: created.value.run.id,
       });
@@ -712,7 +719,7 @@ async function runResumeCommand(values: Values, runId: string | undefined): Prom
         store,
         config,
         stores,
-        apiKey: spend.value.apiKey,
+        search: spend.value.search,
         llm: spend.value.llm,
         runId,
       });
@@ -890,12 +897,12 @@ async function searchCommand(values: Values): Promise<number> {
     return report(loaded.error);
   }
 
-  const key = searchKeyOf(loaded.value);
-  if (!key.ok) {
-    return report(key.error);
+  const search = createSearchFromConfig(loaded.value);
+  if (!search.ok) {
+    return report(search.error);
   }
 
-  const hits = await createBraveSearchPort({ apiKey: key.value }).search(query);
+  const hits = await search.value.search(query);
   if (!hits.ok) {
     return report(hits.error);
   }
@@ -958,17 +965,33 @@ async function evalRecordCommand(values: Values): Promise<number> {
     return report(loaded.error);
   }
 
-  const key = searchKeyOf(loaded.value);
-  if (!key.ok) {
-    return report(key.error);
+  const collector = createCassetteCollector();
+
+  // A recording run is always the provider: the collector tees provider exchanges
+  // into `search.json`, so a fixture source would have nothing to tee and this
+  // command would write an empty cassette that looks like a recording. Refusing is
+  // the honest answer — the alternative is to build the provider behind the
+  // operator's back, which is the "quietly searched another source" failure S4-09
+  // exists to remove.
+  if (loaded.value.searchSource !== "brave") {
+    return report(
+      appError(
+        "E_INPUT_INVALID_VALUE",
+        `eval record records from the provider, but ${SEARCH_SOURCE_ENV} is "${loaded.value.searchSource}"`,
+        { key: "searchSource", allowed: "brave" },
+      ),
+    );
   }
 
-  const collector = createCassetteCollector();
+  const search = createSearchFromConfig(loaded.value, { collector });
+  if (!search.ok) {
+    return report(search.error);
+  }
 
   const recorded = await recordRetrieval(
     question,
     undefined,
-    createLiveRetrieval({ apiKey: key.value, collector }),
+    createLiveRetrieval({ search: search.value }),
     collector,
   );
 

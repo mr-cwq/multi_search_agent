@@ -59,6 +59,22 @@ describe("msa eval record", () => {
     expect(outcome.stderr).toContain("MSA_API_KEY");
   });
 
+  it("refuses a fixture source, because a recording is made from the provider", async () => {
+    // Otherwise the collector would tee nothing and this command would write an
+    // empty cassette that looks like a recording. A key is set on purpose: the
+    // refusal has to be about the source, not about the missing secret.
+    const outcome = await runCli(
+      ["eval", "record", "--question", "how does fts5 rank", "--out", join(workspace, "c")],
+      { env: { MSA_API_KEY: "sk-live-never-printed", MSA_SEARCH_SOURCE: "fixture" }, cwd: workspace },
+    );
+
+    expect(outcome.code).toBe(2);
+    expect(outcome.stderr).toMatch(/^msa: E_INPUT_INVALID_VALUE: /);
+    expect(outcome.stderr).toContain("MSA_SEARCH_SOURCE");
+    expect(outcome.stderr).toContain("fixture");
+    expect(outcome.stderr).not.toContain("sk-live-never-printed");
+  });
+
   it("is listed in the usage text", async () => {
     const outcome = await runCli(["--help"], { cwd: workspace });
 

@@ -9,6 +9,7 @@ import {
   createMemoryStepOutputStore,
   createPipelineSteps,
   createRun,
+  createSearchFromConfig,
   createSemaphore,
   createSystemClock,
   latestPublishedReport,
@@ -100,10 +101,22 @@ describe("the report suite, live", () => {
           throw new Error(`${spec.id}: createLlmFromConfig: ${llm.error.code}: ${llm.error.message}`);
         }
 
+        // The provider, named outright: this suite asserts against the open web, so
+        // it must not inherit a `MSA_SEARCH_SOURCE` that would replay a cassette and
+        // pass while touching nothing.
+        const liveSearch = createSearchFromConfig({
+          ...CONFIG_DEFAULTS,
+          searchSource: "brave",
+          apiKey: key,
+        });
+        if (!liveSearch.ok) {
+          throw new Error(`${spec.id}: createSearchFromConfig: ${liveSearch.error.code}: ${liveSearch.error.message}`);
+        }
+
         const steps = createPipelineSteps({
           runs,
           outputs,
-          retrieval: createLiveRetrieval({ apiKey: key, store: evidence, clock }),
+          retrieval: createLiveRetrieval({ search: liveSearch.value, store: evidence, clock }),
           llm: llm.value,
           clock,
           config: { ...CONFIG_DEFAULTS, model: "gpt-4o-mini", llm: "openai", llmApiKey: model },

@@ -6,8 +6,8 @@ import type { AppError } from "../../domain/errors.js";
 import { pricingOf } from "../../domain/pricing.js";
 import { err, ok } from "../../domain/result.js";
 import type { Result } from "../../domain/result.js";
-import { CONFIG_DEFAULTS, CONFIG_FIELDS, ConfigFileSchema, ConfigSchema, LLM_API_KEY_ENV, LLM_SCRIPT_ENV, SEARCH_ENDPOINT_ENV } from "../../contracts/config.js";
-import type { Config, ConfigField, ConfigFile } from "../../contracts/config.js";
+import { CONFIG_DEFAULTS, CONFIG_FIELDS, ConfigFileSchema, ConfigSchema, LLM_API_KEY_ENV, LLM_SCRIPT_ENV, SEARCH_ENDPOINT_ENV, SEARCH_FIXTURE_ENV, SEARCH_SOURCE_ENV, SEARCH_SOURCES } from "../../contracts/config.js";
+import type { Config, ConfigField, ConfigFile, SearchSource } from "../../contracts/config.js";
 import { issuePath } from "../../contracts/parse.js";
 
 export interface ConfigFileText {
@@ -27,6 +27,7 @@ const ENV_KEYS: Readonly<Record<ConfigField | "apiKey", string>> = {
   baseUrl: "MSA_BASE_URL",
   model: "MSA_MODEL",
   llm: "MSA_LLM",
+  searchSource: SEARCH_SOURCE_ENV,
   logLevel: "MSA_LOG_LEVEL",
   dataDir: "MSA_DATA_DIR",
   budgetUsd: "MSA_BUDGET_USD",
@@ -126,6 +127,36 @@ function readNumber(field: ConfigField, value: string | number): Result<number, 
 }
 
 /**
+ * The search source, checked against its closed set here rather than by the schema.
+ *
+ * The refusal has to be actionable from the message alone — the field, the value it
+ * got, and the values it may have — so it is written out rather than delegated to
+ * zod's wording. `E_INPUT_INVALID_VALUE` is the code for "this value is not one of
+ * these"; the file-level `E_INPUT_INVALID` would say the whole config made no sense.
+ */
+function readSearchSource(value: string | number | undefined): Result<SearchSource, AppError> {
+  if (value === undefined) {
+    return ok(CONFIG_DEFAULTS.searchSource);
+  }
+
+  const named = String(value);
+  const found = SEARCH_SOURCES.find((source) => source === named);
+
+  if (found === undefined) {
+    const allowed = SEARCH_SOURCES.map((source) => `"${source}"`).join(", ");
+
+    return err(
+      appError("E_INPUT_INVALID_VALUE", `config key searchSource must be one of ${allowed}, got "${named}"`, {
+        key: "searchSource",
+        allowed: SEARCH_SOURCES.join(","),
+      }),
+    );
+  }
+
+  return ok(found);
+}
+
+/**
  * Merge order per key: flag > environment > file > default. Secrets are the one
  * exception: `apiKey` is read from the environment and nowhere else.
  */
@@ -152,11 +183,17 @@ export function loadConfig(sources: ConfigSources): Result<Config, AppError> {
     return budget;
   }
 
+  const searchSource = readSearchSource(provided.searchSource);
+  if (!searchSource.ok) {
+    return searchSource;
+  }
+
   const candidate = {
     configVersion: CONFIG_DEFAULTS.configVersion,
     baseUrl: provided.baseUrl ?? CONFIG_DEFAULTS.baseUrl,
     model: provided.model ?? CONFIG_DEFAULTS.model,
     llm: provided.llm ?? CONFIG_DEFAULTS.llm,
+    searchSource: searchSource.value,
     logLevel: provided.logLevel ?? CONFIG_DEFAULTS.logLevel,
     dataDir: provided.dataDir ?? CONFIG_DEFAULTS.dataDir,
     budgetUsd: budget.value,
@@ -168,6 +205,7 @@ export function loadConfig(sources: ConfigSources): Result<Config, AppError> {
     llmApiKey: nonEmpty(sources.env[LLM_API_KEY_ENV]) ?? null,
     llmScript: nonEmpty(sources.env[LLM_SCRIPT_ENV]) ?? null,
     searchEndpoint: nonEmpty(sources.env[SEARCH_ENDPOINT_ENV]) ?? null,
+    searchFixture: nonEmpty(sources.env[SEARCH_FIXTURE_ENV]) ?? null,
   };
 
   const validated = ConfigSchema.safeParse(candidate);
