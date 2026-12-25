@@ -54,6 +54,11 @@ if (!outputs.ok) {
 
 const server = buildServer({ store: opened.value, outputs: outputs.value });
 const port = Number(process.env["PORT"] ?? 3000);
+// Loopback by default: on a workstation this process answers the CLI's own
+// questions, and a service that listened on every interface by accident would be a
+// service somebody else can read. A container sets HOST=0.0.0.0 because there the
+// loopback is the container's own, and the port map is what publishes it.
+const host = process.env["HOST"] ?? "127.0.0.1";
 
 // A read-only process still owns a WAL: closing the file is what lets the next
 // writer start without recovering a log this process left half-written.
@@ -66,5 +71,5 @@ const shutdown = (): void => {
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 
-await server.listen({ port, host: "127.0.0.1" });
-process.stdout.write(`${APP_NAME} api listening on http://127.0.0.1:${port}\n`);
+await server.listen({ port, host });
+process.stdout.write(`${APP_NAME} api listening on http://${host}:${port}\n`);

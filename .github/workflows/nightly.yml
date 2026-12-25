@@ -5,14 +5,20 @@ name: Nightly live gate
 # somebody else's front page would block every merge. Once a night is enough to
 # notice that the floors stopped holding against real pages.
 #
-# Two jobs, because they answer different questions and fail for different
-# reasons: `live` replays the eval's floors against the open web, and
-# `report-live` drives the whole pipeline with a real model and asserts that a
-# draft report still comes out and the bill is not zero.
+# Three jobs, because they answer different questions and fail for different
+# reasons: `live` replays the eval's floors against the open web, `report-live`
+# drives the whole pipeline with a real model and asserts that a draft report
+# still comes out and the bill is not zero, and `docker` asks whether the artefact
+# we would ship starts, migrates and serves.
 #
 # The same rule as CI applies — these workflows call the gate and do not re-list
 # its steps. test/guards/gate.test.ts holds both workflows to
 # scripts/gate-steps.json.
+#
+# `docker` is the one job that calls no gate, and it belongs here rather than in
+# `gate:s4` for a reason of its own: a gate step that needs a Docker daemon would
+# make the gate unrunnable on a machine without one, and a slow image pull would
+# turn a code failure into a queue. It reads no secret, so a fork could run it.
 
 on:
   schedule:
@@ -78,3 +84,47 @@ jobs:
         env:
           MSA_API_KEY: ${{ secrets.MSA_API_KEY }}
           MSA_LLM_API_KEY: ${{ secrets.MSA_LLM_API_KEY }}
+
+  # The image, built from the same source and asked the only question an image can
+  # answer: does it come up, migrate its own database, and serve? The healthcheck in
+  # the Dockerfile is what this waits for — a container that starts and then answers
+  # nothing is the failure a `docker run` alone would report as success.
+  docker:
+    name: image (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: build
+        run: docker build --tag msa:nightly .
+      - name: start it, and wait for the healthcheck
+        run: |
+          docker run --detach --name msa-nightly --publish 3000:3000 msa:nightly
+          for attempt in $(seq 1 45); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' msa-nightly)
+            if [ "$status" = "healthy" ]; then
+              echo "healthy after $attempt checks"
+              exit 0
+            fi
+            if [ "$status" = "unhealthy" ]; then
+              echo "unhealthy after $attempt checks"
+              docker logs msa-nightly
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "still ${status:-starting} after 45 checks"
+          docker logs msa-nightly
+          exit 1
+      - name: both read surfaces answer
+        run: |
+          curl --fail --silent --show-error http://127.0.0.1:3000/healthz
+          curl --fail --silent --show-error http://127.0.0.1:3000/metrics --output metrics.txt
+          head -n 5 metrics.txt
+          # An empty fold still renders `# HELP` lines, so this asserts the route
+          # answered with the Prometheus text and not with an empty body.
+          grep -q '^# HELP msa_' metrics.txt
+      - name: the process is not root
+        run: test "$(docker inspect --format '{{.Config.User}}' msa-nightly)" = "node"
+      - name: stop it
+        run: docker rm --force msa-nightly

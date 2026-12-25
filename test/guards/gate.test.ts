@@ -403,21 +403,36 @@ describe("the stage gates", () => {
     expect(bypassed, "the workflows must call the gate, not repeat its steps").toEqual([]);
   });
 
-  it("runs both live gates nightly, each job with the key from a secret", () => {
+  it("runs both live gates and the image nightly, each job with what it needs", () => {
     expect(NIGHTLY).toMatch(/run: pnpm gate:s1:live\b/);
     expect(NIGHTLY).toMatch(/run: pnpm gate:s2:live\b/);
     expect(NIGHTLY).toMatch(/^on:\n(?:.*\n)*?\s+schedule:/m);
     expect(NIGHTLY).toMatch(/cron: "\d+ \d+ \* \* \*"/);
-    // Two jobs, because a model that stops following the citation rule and a page
-    // that stops being readable are different failures; one red must not hide the
-    // other.
-    expect(NIGHTLY.match(/^\s{2}[a-z-]+:\n\s{4}name:/gm) ?? []).toHaveLength(2);
+    // Three jobs, because a model that stops following the citation rule, a page
+    // that stops being readable, and an image that no longer starts are three
+    // failures with three fixes; one red must not hide the others.
+    expect(NIGHTLY.match(/^\s{2}[a-z-]+:\n\s{4}name:/gm) ?? []).toHaveLength(3);
     // The keys arrive from repository secrets and reach the step as env vars, which
     // are the only names `scripts/gate.mjs` looks for. The search key is in both jobs
     // (both retrieve); the model key only in the one that spends tokens.
     expect(NIGHTLY.match(/MSA_API_KEY:\s*\$\{\{\s*secrets\.MSA_API_KEY\s*\}\}/g) ?? []).toHaveLength(2);
     expect(NIGHTLY.match(/MSA_LLM_API_KEY:\s*\$\{\{\s*secrets\.MSA_LLM_API_KEY\s*\}\}/g) ?? []).toHaveLength(1);
     expect(NIGHTLY, "the nightly must not be able to pass without a key").not.toMatch(/^\s+if:/m);
+  });
+
+  it("keeps the image job out of the gate, and out of the secrets", () => {
+    // The image job is the one nightly job that calls no gate step: a Docker build
+    // needs a daemon a gate step cannot assume. The other half of that trade is what
+    // this asserts — it reads no secret and runs no pnpm script, so nothing about it
+    // depends on a key the nightly happens to have.
+    const dockerJob = NIGHTLY.slice(NIGHTLY.indexOf("\n  docker:\n"));
+
+    expect(dockerJob, "the image job must exist").not.toBe("");
+    expect(dockerJob).toMatch(/docker build/);
+    expect(dockerJob).toMatch(/\/healthz/);
+    expect(dockerJob).toMatch(/\/metrics/);
+    expect(dockerJob, "the image job must not read a secret").not.toMatch(/secrets\./);
+    expect(dockerJob, "the image job must not call a gate step").not.toMatch(/pnpm /);
   });
 
   it("enforces coverage, so a deleted domain test turns the gate red", () => {

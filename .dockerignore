@@ -1,0 +1,16 @@
+# What the image does not need. `.git` is the big one: the build reads the working
+# tree, not the history, and a clone's object store would be the largest thing in
+# the context by an order of magnitude.
+.git
+.github
+node_modules
+**/node_modules
+dist
+**/dist
+coverage
+*.tsbuildinfo
+.msa
+data
+.env
+.env.*
+!.env.example

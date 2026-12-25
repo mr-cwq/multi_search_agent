@@ -71,9 +71,12 @@ describe("log line shape", () => {
 });
 
 describe("secret redaction", () => {
+  // Fakes on purpose: the redactor is asserted on strings that are shaped like the
+  // real thing. The two that the repository's secret scan would otherwise flag carry
+  // a reason, because a scan whose exemptions are silent stops meaning anything.
   const secrets = [
     "sk-live-abcdef123456",
-    "ghp_0123456789abcdefghijklmnop",
+    "ghp_0123456789abcdefghijklmnop", // secret-scan:allow a fake token the redactor is asserted on
     "Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature",
   ];
 
@@ -98,7 +101,7 @@ describe("secret redaction", () => {
 
     logger.fail("E_FETCH_FAILED", "request failed", {
       request: { headers: { authorization: "Bearer eyJhbGciOiJIUzI1NiJ9.payload.signature" } },
-      attempts: ["sk-live-abcdef123456", { nested: "ghp_0123456789abcdefghijklmnop" }],
+      attempts: ["sk-live-abcdef123456", { nested: "ghp_0123456789abcdefghijklmnop" }], // secret-scan:allow the same fakes, this time nested
       error: failure,
     });
 
