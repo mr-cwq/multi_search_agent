@@ -102,7 +102,9 @@ const NIGHTLY = readText(".github/workflows/nightly.yml");
  * exit: S2 plus the suite that asks the support gate's own reason codes.
  * `gate:s4` adds the six S4 steps and is frozen (ADR-0027). `gate:s5` is the S5
  * exit: S4 verbatim, then the three web steps, so the page cannot silently take a
- * backend capability with it. The two `:live` gates add the assertions a replay
+ * backend capability with it. `gate:s6` is the S6 exit: S5 verbatim, then the two
+ * guards about the report page — no markup sink, and a face a reader can navigate.
+ * The two `:live` gates add the assertions a replay
  * cannot decide and therefore say they need a key, and refuse to run without one.
  */
 describe("the stage gates", () => {
@@ -115,6 +117,7 @@ describe("the stage gates", () => {
     expect(scripts()["gate:s3"]).toBe("node scripts/gate.mjs gate:s3");
     expect(scripts()["gate:s4"]).toBe("node scripts/gate.mjs gate:s4");
     expect(scripts()["gate:s5"]).toBe("node scripts/gate.mjs gate:s5");
+    expect(scripts()["gate:s6"]).toBe("node scripts/gate.mjs gate:s6");
   });
 
   it("names every gate the runner can be asked for", () => {
@@ -129,6 +132,7 @@ describe("the stage gates", () => {
       "gate:s3",
       "gate:s4",
       "gate:s5",
+      "gate:s6",
     ]);
 
     for (const name of declared) {
@@ -428,13 +432,48 @@ describe("the stage gates", () => {
     }
   });
 
+  it("adds S6's two guard steps after S5's last one and before the audit", () => {
+    expect(gate("gate:s6").extends).toBe("gate:s5");
+
+    // S5 verbatim, then the two steps S6 built: an XSS guard and an accessibility
+    // guard. Both read the page's source and its DOM, so both need the build and the
+    // installed page dependencies — landing them before `web:build` would make the
+    // gate red for a reason that is not the change under test.
+    const s5 = resolve("gate:s5").names;
+    const s6 = resolve("gate:s6").names;
+
+    expect(s6.slice(0, -1)).toEqual([...s5.slice(0, -1), "web:xss", "web:a11y"]);
+    expect(s6.at(-1)).toBe("audit");
+    expect(s6).toHaveLength(s5.length + 2);
+    expect(resolve("gate:s6").requires).toEqual([]);
+
+    for (const step of ["web:xss", "web:a11y"]) {
+      expect(s6.indexOf(step)).toBeGreaterThan(s6.indexOf("web:build"));
+      expect(s6.indexOf(step)).toBeLessThan(s6.indexOf("audit"));
+    }
+
+    // Each script names the one file that decides it, so the gate step cannot start
+    // running the whole suite and call that the guard.
+    expect(scripts()["web:xss"]).toContain("test/xss.test.tsx");
+    expect(scripts()["web:a11y"]).toContain("test/a11y.test.tsx");
+
+    // And each of those files holds cases, and none of them is skipped.
+    for (const file of ["apps/web/test/xss.test.tsx", "apps/web/test/a11y.test.tsx"]) {
+      const source = readText(file);
+
+      expect(source, `${file} must hold at least one case`).toMatch(/\bit\("/);
+      expect(source, `${file} must not be skipped`).not.toMatch(/\b(?:it|describe)\.skip\(/);
+    }
+  });
+
   it("is what CI runs, on both operating systems", () => {
-    expect(CI).toMatch(/run: pnpm gate:s5\b/);
-    expect(CI).not.toMatch(/run: pnpm gate:s5:live/);
-    // `gate:s5` contains every S4 step, so CI must not also run `gate:s4`: the
-    // second invocation would be the sixteen backend steps paid for twice, and a
-    // green `gate:s4` next to a red `gate:s5` would say S4 is fine when the gate
-    // that matters disagrees.
+    expect(CI).toMatch(/run: pnpm gate:s6\b/);
+    expect(CI).not.toMatch(/run: pnpm gate:s6:live/);
+    // `gate:s6` contains every S5 step, so CI must not also run `gate:s5` (nor
+    // `gate:s4`): the second invocation would be the same steps paid for twice, and a
+    // green lower gate next to a red higher one would say the lower stage is fine when
+    // the gate that matters disagrees.
+    expect(CI).not.toMatch(/run: pnpm gate:s5\b/);
     expect(CI).not.toMatch(/run: pnpm gate:s4\b/);
     expect(CI).toContain("ubuntu-latest");
     expect(CI).toContain("windows-latest");
@@ -462,6 +501,8 @@ describe("the stage gates", () => {
       "web:build",
       "web:contract",
       "web:unit",
+      "web:xss",
+      "web:a11y",
       "negative",
       "audit",
       "eval",

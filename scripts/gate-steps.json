@@ -168,6 +168,24 @@
           "why": "the components under a DOM: the timeline's words, the three failure states, and the metrics table with and without samples"
         }
       ]
+    },
+    {
+      "gate": "gate:s6",
+      "extends": "gate:s5",
+      "steps": [
+        {
+          "name": "web:xss",
+          "run": "pnpm web:xss",
+          "insertBefore": "audit",
+          "why": "no sink in the page's source, and a report full of attack strings that arrives as characters rather than as markup"
+        },
+        {
+          "name": "web:a11y",
+          "run": "pnpm web:a11y",
+          "insertBefore": "audit",
+          "why": "every control named, headings nested without a skip, no positive tabindex, and an aria-controls that points at something"
+        }
+      ]
     }
   ]
 }

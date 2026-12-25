@@ -18,17 +18,17 @@ env:
 # scripts/gate-steps.json, and test/guards/gate.test.ts holds these two files to
 # each other.
 #
-# `gate:s5` is S0 through S5 in one command: it extends `gate:s4` and therefore
-# runs every one of the sixteen backend steps before the three the web face added
-# — the page built and its artifact shape asserted, the door into core checked, and
-# the components under a DOM. That chain is what makes "the page let a backend
-# capability regress" a red build rather than a review note.
+# `gate:s6` is S0 through S6 in one command: it extends `gate:s5`, which extends
+# `gate:s4`, so every one of the sixteen backend steps and the three S5 web steps run
+# before the two S6 guards — the page has no markup sink, and its controls are named,
+# its headings nested, its `aria-controls` resolvable. That chain is what makes "the
+# page let a backend capability regress" a red build rather than a review note.
 #
 # Not a live gate: those need a provider key and the open web, so they belong in
 # nightly.yml where a red run is a signal rather than a blocked pull request.
 jobs:
   gate:
-    name: gate:s5 (${{ matrix.os }})
+    name: gate:s6 (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -43,4 +43,4 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm gate:s5
+      - run: pnpm gate:s6
