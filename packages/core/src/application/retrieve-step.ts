@@ -16,6 +16,7 @@ import {
 import type { Clock } from "../ports/clock.js";
 import type { RunStore } from "../ports/run-store.js";
 import type { StepOutputStore } from "../ports/step-output-store.js";
+import { retryAfterOf } from "../domain/retry-after.js";
 import { retrieve } from "./retrieve.js";
 import type { RetrieveDeps, Retrieval, RetrievalSkip } from "./retrieve.js";
 
@@ -113,6 +114,13 @@ export interface RetrieveStepOutcome {
   readonly evidence: readonly Evidence[];
   /** True when a finished round at this exact input was already in the log. */
   readonly shortCircuited: boolean;
+  /**
+   * The wait the source asked for, when this round failed with a `Retry-After`.
+   *
+   * Carried out of the failure rather than re-read from a header: the round's own
+   * log line is a sentence, and the scheduler needs the number the adapter parsed.
+   */
+  readonly retryAfterMs: number | null;
 }
 
 function skipCounts(skips: readonly RetrievalSkip[]): string {
@@ -237,6 +245,9 @@ export async function runRetrieveStep(
         detail: null,
         evidence: counts.evidence,
         shortCircuited: true,
+        // A round that already ended is not waiting on anyone: whatever wait the
+        // provider once asked for has long been spent by the fact that it answered.
+        retryAfterMs: null,
       });
     }
 
@@ -310,6 +321,9 @@ export async function runRetrieveStep(
       detail: retrieved.error.message,
       documentCount: 0,
       evidenceCount: 0,
+      // The adapter is the only layer that saw the header; this is where the
+      // scheduler can read what it said.
+      retryAfterMs: retryAfterOf(retrieved.error),
     });
   }
 
@@ -385,6 +399,8 @@ interface Ending {
   readonly evidenceCount: number;
   /** Filled on the one ending that produced passages: a failed round kept none. */
   readonly evidence?: readonly Evidence[];
+  /** Filled on the ending that a provider's header asked the run to wait for. */
+  readonly retryAfterMs?: number | null;
 }
 
 function end(
@@ -421,5 +437,6 @@ function end(
     detail: ending.detail,
     evidence: ending.evidence ?? [],
     shortCircuited: false,
+    retryAfterMs: ending.retryAfterMs ?? null,
   });
 }

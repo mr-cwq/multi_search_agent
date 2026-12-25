@@ -26,7 +26,7 @@ import type { RunStore } from "../ports/run-store.js";
 import type { Telemetry } from "../ports/telemetry.js";
 
 import type { PipelineSteps, RetrieveCallResult, StepCall, VerifyCallResult } from "./pipeline-steps.js";
-import { cancelledWhileWaiting, delayFor, retriesFor, retryClassOf } from "./retry.js";
+import { cancelledWhileWaiting, retriesFor, retryClassOf, waitForRetry } from "./retry.js";
 import { DEFAULT_RETRY } from "./retry.js";
 import type { RetryPolicy } from "./retry.js";
 import { usageOf } from "./run-usage.js";
@@ -450,7 +450,14 @@ async function drivePipeline(
         return attempted;
       }
 
-      const delayMs = delayFor(policy, cls, retried);
+      // The provider's own wait, when it named one, is the floor the policy's
+      // backoff is raised to — and past the ceiling there is no retry at all: the
+      // failure stands, and the log records one attempt instead of a run that
+      // slept a minute to fail twice.
+      const delayMs = waitForRetry(policy, cls, retried, attempted.value.retryAfterMs ?? null);
+      if (delayMs === null) {
+        return attempted;
+      }
       // Written before the wait, so a crash during backoff leaves a log that says
       // what was about to happen instead of one that looks abandoned.
       const written = log.append({

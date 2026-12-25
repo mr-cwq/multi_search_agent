@@ -30,6 +30,16 @@ export interface StepCall {
   readonly attempts: number;
   /** What the step gave up, for the scheduler to record. `null` when nothing. */
   readonly degrade: RunDegradedPayload | null;
+  /**
+   * How long the provider asked to be left alone, when the failure carried a
+   * `Retry-After`.
+   *
+   * The adapter parsed the header and the runner carried it up; the scheduler is
+   * the only layer that decides whether waiting that long is worth an attempt.
+   * Absent on every step that does not dial a provider that sends one, which is
+   * why it is optional rather than null everywhere.
+   */
+  readonly retryAfterMs?: number | undefined;
 }
 
 export interface PlanCallResult extends StepCall {

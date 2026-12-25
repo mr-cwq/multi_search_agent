@@ -19,6 +19,9 @@ export interface RetrievalMetrics {
   /** One per query the source failed to answer, with the code it failed under. */
   sourceFail(code: AppErrorCode): void;
 
+  /** One per query the circuit refused to send: the source is down, not failing. */
+  sourceCircuitOpen(): void;
+
   /** Decoded bytes of a page that made it through the fetch gates to extraction. */
   fetchBytes(bytes: number): void;
 
@@ -33,6 +36,7 @@ export interface RetrievalMetrics {
 export const NO_RETRIEVAL_METRICS: RetrievalMetrics = {
   sourceHit: () => undefined,
   sourceFail: () => undefined,
+  sourceCircuitOpen: () => undefined,
   fetchBytes: () => undefined,
   evidence: () => undefined,
 };

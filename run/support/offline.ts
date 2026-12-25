@@ -1,8 +1,10 @@
 import { sha256Hex } from "../../packages/core/src/adapters/ids/hash.js";
 import { createRobotsParser } from "../../packages/core/src/adapters/http/robots-parser.js";
 import { createDeterministicRewriter } from "../../packages/core/src/adapters/rewrite/deterministic.js";
+import { createCircuitBreaker } from "../../packages/core/src/application/circuit-breaker.js";
 import { createPoliteFetcher } from "../../packages/core/src/application/polite-fetch.js";
 import { createRobotsPolicy } from "../../packages/core/src/application/robots-policy.js";
+import type { RetrievalMetrics } from "../../packages/core/src/application/retrieval-metrics.js";
 import type { RetrieveDeps } from "../../packages/core/src/application/retrieve.js";
 import type { AppError } from "../../packages/core/src/domain/errors.js";
 import { ok } from "../../packages/core/src/domain/result.js";
@@ -51,6 +53,29 @@ export interface OfflineWorldOptions {
    * say "the run is now blocked on a page" to the test that will kill it.
    */
   readonly onPage?: (path: string) => void;
+  /**
+   * What each search answers, in order; the last entry answers every query after it.
+   *
+   * Absent gives the ordinary world — every query finds the fixture pages. Present
+   * is how a suite about a source that is down puts failures in the port without
+   * a network: a port that says "timed out" is exactly what the adapter says.
+   */
+  readonly searchAnswers?: readonly Result<readonly SearchHit[], AppError>[] | undefined;
+  /**
+   * How long each page fetch appears to take on the run's (fake) clock.
+   *
+   * The fetch budget is measured in wall time, so a case that wants the budget
+   * spent has to spend it: sleeping on the injected clock costs the budget without
+   * costing the suite a real second.
+   */
+  readonly pageDelayMs?: number;
+  /**
+   * Where the run reports its retrieval metrics, when the case wants to read them.
+   *
+   * The production wiring has a registry; this world has whatever the case hands
+   * it, and `undefined` keeps the metrics a no-op the way an unwired run has them.
+   */
+  readonly metrics?: RetrievalMetrics;
 }
 
 export interface OfflineWorld {
@@ -171,6 +196,10 @@ export function createOfflineWorld(options: OfflineWorldOptions): OfflineWorld {
 
     retrievalFor: (store, clock, host = defaultHost) => {
       const origin = `https://${host}`;
+      const answers = options.searchAnswers;
+      let answered = 0;
+      const gateFetcher = gateFor(clock);
+      const pageDelayMs = options.pageDelayMs;
 
       return {
         rewriter: createDeterministicRewriter(),
@@ -178,14 +207,25 @@ export function createOfflineWorld(options: OfflineWorldOptions): OfflineWorld {
         // `url#offset`, and a citation a case writes before the run starts has to
         // be a stable string.
         search: {
+          // Named, so a case about a source that stops answering has a source to
+          // stop: an unnamed port is one whose failures cannot be counted together.
+          identity: { source: "fixture", endpoint: `${origin}/search` },
           search: (query: string): Promise<Result<readonly SearchHit[], AppError>> => {
             searches.push(query);
 
+            const index = answered;
+            answered += 1;
+            const scripted = answers?.[Math.min(index, answers.length - 1)];
+
+            if (scripted !== undefined) {
+              return Promise.resolve(scripted);
+            }
+
             return Promise.resolve(
               ok(
-                Array.from({ length: hitsPerQuery }, (_unused, index) => ({
-                  url: `${origin}/doc/${String(index)}`,
-                  title: `Fixture page ${String(index)}`,
+                Array.from({ length: hitsPerQuery }, (_unused, hit) => ({
+                  url: `${origin}/doc/${String(hit)}`,
+                  title: `Fixture page ${String(hit)}`,
                   snippet: PAGE_SENTENCE.slice(0, 60),
                   publishedAt: null,
                 })),
@@ -194,7 +234,21 @@ export function createOfflineWorld(options: OfflineWorldOptions): OfflineWorld {
           },
         },
         resolve,
-        fetcher: gateFor(clock),
+        fetcher:
+          pageDelayMs === undefined
+            ? gateFetcher
+            : {
+                // Slow pages, not slow gates: the wait is charged to the round's
+                // fetch budget before the real (fake-socket) fetch runs.
+                fetch: async (target, signal, page) => {
+                  await clock.sleep(pageDelayMs, signal);
+
+                  return gateFetcher.fetch(target, signal, page);
+                },
+              },
+        // One instance per run: three consecutive failures is a fact about *this*
+        // run, and a fresh process starts with a source nobody has failed yet.
+        breaker: createCircuitBreaker(),
         // One fixed extraction of the one page every path serves: the extractor is
         // the readability adapter's contract, not its implementation.
         extractor: {
@@ -203,6 +257,7 @@ export function createOfflineWorld(options: OfflineWorldOptions): OfflineWorld {
         store,
         clock,
         hash: sha256Hex,
+        ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
       };
     },
   };

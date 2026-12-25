@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_RETRY, cancelledWhileWaiting, delayFor, retriesFor, retryClassOf } from "../src/application/retry.js";
+import {
+  DEFAULT_RETRY,
+  RETRY_AFTER_CEILING_MS,
+  cancelledWhileWaiting,
+  delayFor,
+  retriesFor,
+  retryClassOf,
+  waitForRetry,
+} from "../src/application/retry.js";
 import { APP_ERROR_CODES } from "../src/domain/errors.js";
 import type { AppErrorCode } from "../src/domain/errors.js";
 
@@ -43,5 +51,28 @@ describe("retry classes", () => {
 
     expect(error.code).toBe("E_CANCELLED");
     expect(error.details).toMatchObject({ reason: "cancelled_before_retry" });
+  });
+});
+
+describe("waiting when the provider named a wait", () => {
+  it("takes whichever is longer, the backoff or the header", () => {
+    // The backoff before the first retry is 500ms; a provider asking for 3s is
+    // asking for more than the run's own schedule would have given it.
+    expect(waitForRetry(DEFAULT_RETRY, "transport", 0, 3_000)).toBe(3_000);
+    // And a provider asking for less than the backoff does not shorten it.
+    expect(waitForRetry(DEFAULT_RETRY, "transport", 1, 100)).toBe(1_000);
+  });
+
+  it("declines a wait past the ceiling, which is how a retry is given up", () => {
+    expect(waitForRetry(DEFAULT_RETRY, "transport", 0, RETRY_AFTER_CEILING_MS)).toBe(5_000);
+    expect(waitForRetry(DEFAULT_RETRY, "transport", 0, RETRY_AFTER_CEILING_MS + 1)).toBeNull();
+    // A capped minute from a provider is already past the ceiling: no attempt.
+    expect(waitForRetry(DEFAULT_RETRY, "transport", 0, 60_000)).toBeNull();
+  });
+
+  it("keeps the plain backoff when no header was read", () => {
+    expect(waitForRetry(DEFAULT_RETRY, "transport", 0, null)).toBe(500);
+    expect(waitForRetry(DEFAULT_RETRY, "semantic", 0, 250)).toBe(250);
+    expect(waitForRetry(DEFAULT_RETRY, "semantic", 0, null)).toBe(0);
   });
 });

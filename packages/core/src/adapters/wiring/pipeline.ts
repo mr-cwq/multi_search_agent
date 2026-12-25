@@ -89,8 +89,8 @@ function tracedFetcher(
   }
 
   return {
-    fetch: (target, signal) =>
-      telemetry.withFetch({ target: target.url }, () => fetcher.fetch(target, signal), (ran) =>
+    fetch: (target, signal, page) =>
+      telemetry.withFetch({ target: target.url }, () => fetcher.fetch(target, signal, page), (ran) =>
         ran.ok ? { outcome: "succeeded" } : { outcome: "failed", code: ran.error.code },
       ),
   };
@@ -163,6 +163,9 @@ export function createPipelineSteps(wiring: PipelineStepsWiring): Result<Pipelin
               // nothing up, it simply read less.
               degrade: null,
               evidence: ran.value.evidence.map((passage) => ({ documentId: passage.documentId })),
+              // The wait a source asked for, when it asked: carried to the
+              // scheduler, which is the only layer that decides whether to take it.
+              ...(ran.value.retryAfterMs === null ? {} : { retryAfterMs: ran.value.retryAfterMs }),
             })
           : ran,
       ),

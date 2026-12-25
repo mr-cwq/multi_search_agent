@@ -26,7 +26,11 @@ export function recorded(name: string): unknown {
 }
 
 /** The same body every time; the request is captured and the reply is `status`. */
-export function replay(body: unknown, status = 200): Cassette {
+export function replay(
+  body: unknown,
+  status = 200,
+  headers?: Readonly<Record<string, string>>,
+): Cassette {
   const requests: JsonRequest[] = [];
 
   return {
@@ -34,7 +38,11 @@ export function replay(body: unknown, status = 200): Cassette {
     json: (request: JsonRequest): Promise<JsonReply> => {
       requests.push(request);
 
-      return Promise.resolve({ status, body });
+      return Promise.resolve({
+        status,
+        body,
+        ...(headers === undefined ? {} : { headers }),
+      });
     },
   };
 }

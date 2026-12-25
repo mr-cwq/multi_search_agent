@@ -179,4 +179,40 @@ describe("brave search adapter", () => {
     expect(error.details?.["reason"]).toBe("cancelled");
     expect(cassette.requests).toHaveLength(0);
   });
+
+  it("carries a 429's Retry-After as milliseconds, and caps what it believes", async () => {
+    const throttled = replay(recorded("quota"), 429, { "retry-after": "30" });
+    const error = expectError(await port(throttled.json).search("q"), "E_SEARCH_QUOTA");
+
+    expect(error.details?.["retryAfterMs"]).toBe("30000");
+
+    // Half a minute is readable; an hour is not a wait, it is a refusal, so the
+    // header is bounded at a minute and the scheduler will decline any of those.
+    const long = replay(recorded("quota"), 429, { "retry-after": "3600" });
+    const capped = expectError(await port(long.json).search("q"), "E_SEARCH_QUOTA");
+
+    expect(capped.details?.["retryAfterMs"]).toBe("60000");
+  });
+
+  it("ignores a Retry-After that is not whole seconds or HTTP-date shaped", async () => {
+    for (const header of ["1.5", "Wed, 21 Oct 2015 07:28:00 GMT", "-3"]) {
+      const refused = replay(recorded("quota"), 503, { "retry-after": header });
+      const error = expectError(await port(refused.json).search("q"), "E_SEARCH_FAILED");
+
+      expect(error.details?.["retryAfterMs"]).toBeUndefined();
+    }
+  });
+
+  it("says which source and endpoint it is, so a run can keep a circuit per source", () => {
+    const adapter = createBraveSearchPort({
+      apiKey: KEY,
+      endpoint: "https://proxy.example/v1/web/search",
+      json: replay(recorded("web-search")).json,
+    });
+
+    expect(adapter.identity).toEqual({
+      source: "brave",
+      endpoint: "https://proxy.example/v1/web/search",
+    });
+  });
 });

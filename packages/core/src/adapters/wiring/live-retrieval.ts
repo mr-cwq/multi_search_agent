@@ -9,6 +9,7 @@ import { recordingJsonFetch } from "../cassette/transports.js";
 import { createDeterministicRewriter } from "../rewrite/deterministic.js";
 import { createSystemClock } from "../time/clock.js";
 
+import { createCircuitBreaker } from "../../application/circuit-breaker.js";
 import { createPoliteFetcher } from "../../application/polite-fetch.js";
 import { createRobotsPolicy } from "../../application/robots-policy.js";
 import { resolveTarget } from "../../application/resolve-target.js";
@@ -90,6 +91,9 @@ export function createLiveRetrieval(options: LiveRetrievalOptions): RetrieveDeps
     store: options.store ?? createMemoryEvidenceStore(),
     clock,
     hash: sha256Hex,
+    // One instance per wiring, and the wiring is built once per run: the promise
+    // is "three failures in this run", so a new process starts with a closed circuit.
+    breaker: createCircuitBreaker(),
     ...(options.metrics === undefined ? {} : { metrics: options.metrics }),
   };
 }

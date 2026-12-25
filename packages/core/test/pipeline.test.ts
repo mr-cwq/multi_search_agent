@@ -741,6 +741,59 @@ describe("the pipeline", () => {
     expect(wired.clock.waits).toEqual([500, 1000]);
   });
 
+  it("waits as long as the provider asked, when that is longer than the backoff", async () => {
+    const wired = harness({
+      retrieve: (_round, call) =>
+        call === 1
+          ? ok(
+              retrieved([], {
+                outcome: "failed",
+                code: "E_SEARCH_TIMEOUT",
+                // What a 429's `Retry-After: 3` became in the adapter.
+                retryAfterMs: 3_000,
+              }),
+            )
+          : ok(retrieved([{ documentId: "doc_1" }])),
+    });
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    expect(outcome.value.status).toBe("succeeded");
+
+    const events = wired.runs.listEvents(RUN_ID);
+    assert.ok(events.ok);
+    const retries = events.value.flatMap((event) =>
+      event.payload.type === "step.retried" ? [event.payload] : [],
+    );
+
+    // The log's wait is the header's, not the policy's 500: a provider that asks
+    // for three seconds is left alone for three, because asking again sooner is
+    // how a key gets revoked.
+    expect(retries).toHaveLength(1);
+    expect(retries[0]).toMatchObject({ stepId: "retrieve-r1", delayMs: 3_000 });
+    expect(wired.clock.waits).toEqual([3_000]);
+  });
+
+  it("holds the failure instead of retrying when the provider asks for longer than five seconds", async () => {
+    const wired = harness({
+      retrieve: () => ok(retrieved([], { outcome: "failed", code: "E_SEARCH_QUOTA", retryAfterMs: 60_000 })),
+    });
+
+    const outcome = await runPipeline(RUN_ID, wired.deps);
+
+    assert.ok(outcome.ok);
+    // One attempt and no wait: the retry was declined, so the round failed once
+    // rather than twice, and the run kept the evidence it had.
+    expect(wired.calls.filter((call) => call === "retrieve-r1")).toHaveLength(1);
+    expect(wired.clock.waits).toEqual([]);
+
+    const events = wired.runs.listEvents(RUN_ID);
+    assert.ok(events.ok);
+    expect(events.value.filter((event) => event.payload.type === "step.retried")).toEqual([]);
+    expect(degradeReasons(wired.runs)).toEqual(["round_failed"]);
+  });
+
   it("takes the model slot for the plan and the report, and never for a round", async () => {
     const wired = harness({});
     const seen: number[] = [];

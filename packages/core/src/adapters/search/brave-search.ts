@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { appError } from "../../domain/errors.js";
 import type { AppError } from "../../domain/errors.js";
+import { RETRY_AFTER_DETAIL, parseRetryAfterMs } from "../../domain/retry-after.js";
 import { err, ok } from "../../domain/result.js";
 import type { Result } from "../../domain/result.js";
 import type { SearchHit } from "../../domain/search-hit.js";
@@ -33,6 +34,16 @@ export interface JsonRequest {
 export interface JsonReply {
   readonly status: number;
   readonly body: unknown;
+  /**
+   * The response's headers, lower-cased, when the transport kept them.
+   *
+   * Optional because a cassette recorded before this existed has none, and
+   * because "the provider said nothing about waiting" and "the transport did not
+   * keep headers" are the same answer above this line. The only header read is
+   * `retry-after`, and it is read here rather than upstream: a transport is the
+   * last layer that ever sees the wire.
+   */
+  readonly headers?: Readonly<Record<string, string>> | undefined;
 }
 
 export type JsonFetch = (request: JsonRequest) => Promise<JsonReply>;
@@ -95,18 +106,38 @@ function isAborted(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
 }
 
-function quota(status: number): AppError {
+function quota(status: number, retryAfterMs: number | null): AppError {
   return appError("E_SEARCH_QUOTA", "the search provider refused: plan exhausted or throttled", {
     reason: "http_error",
     status: String(status),
+    ...retryAfterDetail(retryAfterMs),
   });
 }
 
-function failed(status: number, why: string): AppError {
+function failed(status: number, why: string, retryAfterMs: number | null = null): AppError {
   return appError("E_SEARCH_FAILED", `the search failed: ${why}`, {
     reason: "http_error",
     status: String(status),
+    ...retryAfterDetail(retryAfterMs),
   });
+}
+
+/** The one detail a wait is kept in, or nothing when the provider named no wait. */
+function retryAfterDetail(retryAfterMs: number | null): Readonly<Record<string, string>> {
+  return retryAfterMs === null ? {} : { [RETRY_AFTER_DETAIL]: String(retryAfterMs) };
+}
+
+/**
+ * The wait the provider asked for, if it asked in a form this run reads.
+ *
+ * `retry-after` is the standard spelling and the only one worth reading; a
+ * provider that answers 429 without it leaves the run its own backoff, which is
+ * what the scheduler does with a `null` here.
+ */
+function retryAfterOf(reply: JsonReply): number | null {
+  const declared = reply.headers?.["retry-after"] ?? reply.headers?.["Retry-After"];
+
+  return parseRetryAfterMs(declared);
 }
 
 /**
@@ -156,11 +187,15 @@ export const braveJsonFetch: JsonFetch = async (jsonRequest: JsonRequest): Promi
   });
 
   const text = await response.body.text();
+  // Only the wait is kept: a browser's header set is not a value here, and keeping
+  // it would put a growing dictionary into the cassette format.
+  const retryAfter = response.headers["retry-after"];
+  const headers = retryAfter === undefined ? {} : { "retry-after": String(retryAfter) };
 
   try {
-    return { status: response.statusCode, body: JSON.parse(text) as unknown };
+    return { status: response.statusCode, body: JSON.parse(text) as unknown, headers };
   } catch {
-    return { status: response.statusCode, body: undefined };
+    return { status: response.statusCode, body: undefined, headers };
   }
 };
 
@@ -180,6 +215,10 @@ export function createBraveSearchPort(options: BraveSearchOptions): SearchPort {
   const transport = options.json ?? braveJsonFetch;
 
   return {
+    // The pair a circuit is kept for: the vendor, and the address this adapter
+    // dials. A proxy in front of Brave is a second endpoint, not a second source.
+    identity: { source: "brave", endpoint },
+
     async search(
       query: string,
       searchOptions: SearchOptions = {},
@@ -224,11 +263,13 @@ export function createBraveSearchPort(options: BraveSearchOptions): SearchPort {
       }
 
       if (reply.status === 429) {
-        return err(quota(reply.status));
+        return err(quota(reply.status, retryAfterOf(reply)));
       }
 
       if (reply.status < 200 || reply.status >= 300) {
-        return err(failed(reply.status, `the provider answered ${String(reply.status)}`));
+        return err(
+          failed(reply.status, `the provider answered ${String(reply.status)}`, retryAfterOf(reply)),
+        );
       }
 
       if (reply.body === undefined) {

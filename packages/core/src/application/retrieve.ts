@@ -1,4 +1,5 @@
 import type { ChunkPolicy } from "../domain/chunk.js";
+import { categoryOf } from "../contracts/errors.js";
 import type { AppError, AppErrorCode } from "../domain/errors.js";
 import { appError } from "../domain/errors.js";
 import type { Document, Evidence, PageIngest } from "../domain/evidence.js";
@@ -22,8 +23,12 @@ import type { EvidenceStore } from "../ports/evidence-store.js";
 import type { PageExtractor } from "../ports/extract.js";
 import type { FetchTarget } from "../ports/fetch.js";
 import type { QueryRewriter } from "../ports/query-rewriter.js";
-import type { SearchPort } from "../ports/search.js";
+import type { SearchIdentity, SearchPort } from "../ports/search.js";
 
+import { keyedCircuitOf } from "./circuit-breaker.js";
+import type { CircuitBreaker } from "./circuit-breaker.js";
+import { STEP_FETCH_BUDGET_MS, createFetchBudget } from "./fetch-budget.js";
+import { DEFAULT_FETCH_POLICY } from "./fetch-page.js";
 import { ingestPage } from "./ingest-page.js";
 import type { IngestedPage } from "./ingest-page.js";
 import type { PoliteFetcher } from "./polite-fetch.js";
@@ -101,6 +106,14 @@ export interface RetrieveDeps {
   /** SHA-256 in production; passage identity and the document's HTML digest both use it. */
   readonly hash: (text: string) => string;
   readonly metrics?: RetrievalMetrics;
+  /**
+   * The source's circuit, when this run keeps one.
+   *
+   * One instance per run, because the promise is "three failures in this run" —
+   * a resumed run in a new process has not yet failed anything. Absent for a
+   * suite about something else, where nothing is dialled that could be down.
+   */
+  readonly breaker?: CircuitBreaker | undefined;
 }
 
 export interface RetrievalOptions {
@@ -152,6 +165,22 @@ function skipFrom(error: AppError, url: string): RetrievalSkip | null {
  */
 function everyQueryFailed(queries: number, failures: number, hits: number): boolean {
   return hits === 0 && failures > 0 && failures === queries;
+}
+
+/**
+ * A query the circuit refused to send, as the failure the round reports.
+ *
+ * It is `E_SEARCH_FAILED` and not a code of its own: nothing new went wrong, the
+ * source is in the state three earlier failures put it in, and a run's exit code
+ * should not change because the same outage was met one query later. The detail
+ * says which source, so a reader can tell a skipped query from a refused one.
+ */
+function circuitOpenError(identity: SearchIdentity): AppError {
+  return appError(
+    "E_SEARCH_FAILED",
+    `the search source ${identity.source} at ${identity.endpoint} was skipped: its circuit is open`,
+    { reason: "circuit_open", source: identity.source, endpoint: identity.endpoint },
+  );
 }
 
 /** A page that passed every gate and is not a near-duplicate of one already kept. */
@@ -210,9 +239,25 @@ export async function retrieve(
   let failures = 0;
   let firstFailure: AppError | null = null;
 
+  // The circuit is kept per source *and* endpoint, and only when the port can name
+  // both: a fixture with no address is not a source that can be down, and counting
+  // its failures together would invent a source nobody can point at.
+  const circuit = keyedCircuitOf(deps.search.identity, deps.breaker);
+
   for (const query of asked.value) {
     if (aborted(signal)) {
       return err(cancelled());
+    }
+
+    if (circuit !== null && !circuit.breaker.allow(circuit.key)) {
+      // This round had queries left when the circuit opened: they are skipped, not
+      // dialled, and each one is counted as the skip it is rather than as a failure
+      // the source never had a chance to have.
+      metrics.sourceCircuitOpen();
+      failures += 1;
+      firstFailure ??= circuitOpenError(circuit.identity);
+
+      continue;
     }
 
     const found = await deps.search.search(query, {
@@ -229,7 +274,19 @@ export async function retrieve(
       firstFailure ??= found.error;
       metrics.sourceFail(found.error.code);
 
+      // Only transport failures count towards a circuit: a malformed request or a
+      // policy refusal is this run's own doing, and stopping the source for it
+      // would hide the mistake behind a healthy-looking skip.
+      if (circuit !== null && categoryOf(found.error.code) === "transport") {
+        circuit.breaker.failed(circuit.key);
+      }
+
       continue;
+    }
+
+    // An empty answer is an answer: the source is up, it just had nothing.
+    if (circuit !== null) {
+      circuit.breaker.succeeded(circuit.key);
     }
 
     metrics.sourceHit(found.value.length);
@@ -257,9 +314,29 @@ export async function retrieve(
   let succeeded = 0;
   let nearDuplicatePassages = 0;
 
+  // Twenty seconds of this round's wall time, spent by the pages it dials. The
+  // budget is measured from the moment fetching starts, so the searches above —
+  // which the run has to do to know what to fetch — are not charged to it.
+  const budget = createFetchBudget(deps.clock);
+
   for (const candidate of selected.value.chosen) {
     if (aborted(signal)) {
       return err(cancelled());
+    }
+
+    const remaining = budget.remainingMs();
+
+    if (remaining <= 0) {
+      // Nothing is left to spend: the page is skipped with the reason the budget
+      // ran out, and the round keeps whatever it read rather than failing whole.
+      skips.push({
+        reason: "timeout",
+        code: "E_FETCH_TIMEOUT",
+        url: candidate.url,
+        detail: `the round's ${String(STEP_FETCH_BUDGET_MS)}ms fetch budget was spent before this candidate`,
+      });
+
+      continue;
     }
 
     const target = await deps.resolve(candidate.url);
@@ -277,7 +354,10 @@ export async function retrieve(
     }
 
     attempted += 1;
-    const fetched = await deps.fetcher.fetch(target.value, signal);
+    // What is left of the round caps this page's deadline: a page allowed to run
+    // for its full timeout when five seconds remain would spend the round twice.
+    const pageTimeoutMs = Math.min(remaining, DEFAULT_FETCH_POLICY.timeoutMs);
+    const fetched = await deps.fetcher.fetch(target.value, signal, { timeoutMs: pageTimeoutMs });
 
     if (!fetched.ok) {
       if (fetched.error.code === "E_CANCELLED") {

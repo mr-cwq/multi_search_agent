@@ -78,6 +78,8 @@ describe("retrieval metrics", () => {
     for (const code of APP_ERROR_CODES) {
       metrics.sourceFail(code);
     }
+    // The fourth reason is not any code's: a skipped query never reached a code.
+    metrics.sourceCircuitOpen();
     metrics.fetchBytes(4096);
     metrics.evidence(7, 2);
 

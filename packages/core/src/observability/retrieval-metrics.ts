@@ -25,7 +25,7 @@ import type { MetricsRegistry } from "./metrics.js";
 export const SOURCE_OUTCOMES = ["hit", "empty"] as const;
 export type SourceOutcome = (typeof SOURCE_OUTCOMES)[number];
 
-export const SOURCE_FAIL_REASONS = ["timeout", "quota", "failed"] as const;
+export const SOURCE_FAIL_REASONS = ["timeout", "quota", "failed", "circuit_open"] as const;
 export type SourceFailReason = (typeof SOURCE_FAIL_REASONS)[number];
 
 export const FETCH_BYTE_KINDS = ["page"] as const;
@@ -90,6 +90,14 @@ const FAIL_REASON: Readonly<Record<AppErrorCode, SourceFailReason>> = {
 export interface RetrievalMetricsAdapter {
   sourceHit(hits: number): void;
   sourceFail(code: AppErrorCode): void;
+  /**
+   * A query the circuit refused to send.
+   *
+   * Not a failure code: nothing new went wrong, the source is where three earlier
+   * transport failures put it. It is its own method rather than a code in the
+   * table above because the table answers "which code is this", and no code is.
+   */
+  sourceCircuitOpen(): void;
   fetchBytes(bytes: number): void;
   evidence(kept: number, nearDuplicates: number): void;
 }
@@ -142,6 +150,13 @@ export function createRetrievalMetrics(registry: MetricsRegistry): RetrievalMetr
 
     sourceFail: (code: AppErrorCode) => {
       sourceFail.inc({ reason: boundedLabel("reason", SOURCE_FAIL_REASONS, FAIL_REASON[code]) });
+    },
+
+    sourceCircuitOpen: () => {
+      // The constant is typed rather than checked: `satisfies` makes the compiler
+      // prove it is on the whitelist, so the door is only spent where a value
+      // really comes from data.
+      sourceFail.inc({ reason: "circuit_open" satisfies SourceFailReason });
     },
 
     fetchBytes: (bytes: number) => {

@@ -52,6 +52,7 @@ export function measuringMetrics(): { metrics: RetrievalMetrics; bytes: () => Me
     metrics: {
       sourceHit: () => undefined,
       sourceFail: () => undefined,
+      sourceCircuitOpen: () => undefined,
       fetchBytes: (bytes) => {
         totals.total += bytes;
         totals.pages += 1;

@@ -26,8 +26,16 @@ export const CASSETTE_API_KEY = "cassette";
 export function recordingJsonFetch(inner: JsonFetch, collector: CassetteCollector): JsonFetch {
   return async (request: JsonRequest): Promise<JsonReply> => {
     const reply = await inner(request);
+    const retryAfter = reply.headers?.["retry-after"];
 
-    collector.exchanges.push({ url: request.url, status: reply.status, body: reply.body });
+    collector.exchanges.push({
+      url: request.url,
+      status: reply.status,
+      body: reply.body,
+      // The one header the run acts on, kept so a replay can act on it too. A
+      // recording made before this existed simply has none.
+      ...(retryAfter === undefined ? {} : { retryAfter }),
+    });
 
     return reply;
   };
@@ -45,7 +53,11 @@ export function replayJsonFetch(cassette: Cassette): JsonFetch {
       );
     }
 
-    return Promise.resolve({ status: exchange.status, body: exchange.body });
+    return Promise.resolve({
+      status: exchange.status,
+      body: exchange.body,
+      ...(exchange.retryAfter === undefined ? {} : { headers: { "retry-after": exchange.retryAfter } }),
+    });
   };
 }
 

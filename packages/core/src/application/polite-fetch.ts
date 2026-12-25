@@ -63,7 +63,20 @@ export interface PoliteFetcherOptions {
 }
 
 export interface PoliteFetcher {
-  fetch(target: FetchTarget, signal?: AbortSignal): Promise<Result<FetchedPage, AppError>>;
+  /**
+   * One page, through every gate: politeness, robots, the per-host backoff and the
+   * page's own limits.
+   *
+   * `page` overrides this gate's configured page policy for this call only, and
+   * exists for one reason: the round's fetch budget. When five seconds of the round
+   * are left, the next page must be given five — a deadline that outlives the
+   * budget is a budget that is not one.
+   */
+  fetch(
+    target: FetchTarget,
+    signal?: AbortSignal,
+    pageLimits?: Partial<FetchPolicy>,
+  ): Promise<Result<FetchedPage, AppError>>;
   /** Page requests this gate has started. robots.txt is counted by the policy. */
   started(): number;
 }
@@ -211,6 +224,7 @@ export function createPoliteFetcher(options: PoliteFetcherOptions): PoliteFetche
     origin: string,
     target: FetchTarget,
     signal: AbortSignal | undefined,
+    pageLimits?: Partial<FetchPolicy>,
   ): Promise<Result<FetchedPage, AppError>> {
     const state = stateOf(origin);
     let crawlDelayMs: number | null = null;
@@ -270,6 +284,10 @@ export function createPoliteFetcher(options: PoliteFetcherOptions): PoliteFetche
     try {
       page = await fetchPage(options.port, target, {
         ...options.fetchPolicy,
+        // The round's budget wins over the gate's configured page limits, and only
+        // for the call that asked: a page given five seconds is a page that fits
+        // the round, and the next round starts from the configured fifteen again.
+        ...pageLimits,
         ...(signal === undefined ? {} : { signal }),
       });
     } finally {
@@ -293,6 +311,7 @@ export function createPoliteFetcher(options: PoliteFetcherOptions): PoliteFetche
   async function fetch(
     target: FetchTarget,
     signal?: AbortSignal,
+    pageLimits?: Partial<FetchPolicy>,
   ): Promise<Result<FetchedPage, AppError>> {
     if (signal?.aborted === true) {
       return err(cancelled(target));
@@ -300,7 +319,7 @@ export function createPoliteFetcher(options: PoliteFetcherOptions): PoliteFetche
 
     const origin = new URL(target.url).origin;
 
-    return inHostTurn(origin, () => pace(origin, target, signal));
+    return inHostTurn(origin, () => pace(origin, target, signal, pageLimits));
   }
 
   return { fetch, started: () => started };

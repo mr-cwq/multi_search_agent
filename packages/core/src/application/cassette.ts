@@ -41,6 +41,14 @@ export interface CassetteExchange {
   readonly url: string;
   readonly status: number;
   readonly body: unknown;
+  /**
+   * The provider's `Retry-After`, verbatim, when it sent one.
+   *
+   * Optional so that every cassette recorded before the resilience ticket still
+   * loads: a missing value means "the provider named no wait", which is exactly
+   * what an old recording can honestly claim.
+   */
+  readonly retryAfter?: string | undefined;
 }
 
 /** One page, as the fetch gates accepted it. `html` is the raw source, not extracted text. */
@@ -125,8 +133,8 @@ export function recordingFetcher(
   collector: CassetteCollector,
 ): Pick<PoliteFetcher, "fetch"> {
   return {
-    fetch: async (target, signal) => {
-      const fetched = await inner.fetch(target, signal);
+    fetch: async (target, signal, page) => {
+      const fetched = await inner.fetch(target, signal, page);
 
       if (fetched.ok) {
         collector.pages.push({
