@@ -256,3 +256,17 @@ _Avoid_: E2E report test, Smoke report, Full run test
 **Virtual Duration**:
 Report Suite 里假时钟读出的时长：每次模型调用记 2 s、每页抓取记 0.8 s、每次退避记它自己的延迟，从不真的等待。它度量「一次 Run 允许多少次外部交互」，是 180 s 这类对真实网络的 SLA 唯一能被断言的地方；墙钟只负责抓「管线里塞了真实阻塞」。两者进同一份日志，红了就知道该看哪一个（ADR-0014）。
 _Avoid_: Fake time, Simulated latency, Mock clock time
+
+## 读面
+
+**Read Surface**:
+同一份事实的一种呈现方式：命令行、HTTP 的 JSON 与 SSE、浏览器里的页面。三处读的是同一份日志，所以一个数字在三处不一致是 bug，不是三种观点。
+_Avoid_: UI, Frontend, Dashboard, Client
+
+**Web View**:
+浏览器里的一个页面，回答一个问题——这台上跑过什么、这一条走到哪了、这句话凭什么、哪里坏了。一个 View 只有一个责任，且从不写任何东西。
+_Avoid_: Page, Screen, Tab, Route
+
+**Snapshot-then-Stream**:
+读一条可能还在长的 Run 的顺序：先取一次全量事件当快照，再开增量流，按序号去重；终态到达即关流，不再重连。它存在的原因是「流走完了」与「流断掉了」在客户端看起来是同一件事，而这个顺序让两者的区分不必依赖传输层。
+_Avoid_: Polling, Live mode, Subscription
