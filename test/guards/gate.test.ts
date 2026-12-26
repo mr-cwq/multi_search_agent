@@ -104,6 +104,8 @@ const NIGHTLY = readText(".github/workflows/nightly.yml");
  * exit: S4 verbatim, then the three web steps, so the page cannot silently take a
  * backend capability with it. `gate:s6` is the S6 exit: S5 verbatim, then the two
  * guards about the report page — no markup sink, and a face a reader can navigate.
+ * `gate:s7` is the S7 exit: S6 verbatim, then the browser suite — the built page
+ * loaded once against a fixture database, with no network and no model.
  * The two `:live` gates add the assertions a replay
  * cannot decide and therefore say they need a key, and refuse to run without one.
  */
@@ -118,6 +120,7 @@ describe("the stage gates", () => {
     expect(scripts()["gate:s4"]).toBe("node scripts/gate.mjs gate:s4");
     expect(scripts()["gate:s5"]).toBe("node scripts/gate.mjs gate:s5");
     expect(scripts()["gate:s6"]).toBe("node scripts/gate.mjs gate:s6");
+    expect(scripts()["gate:s7"]).toBe("node scripts/gate.mjs gate:s7");
   });
 
   it("names every gate the runner can be asked for", () => {
@@ -133,6 +136,7 @@ describe("the stage gates", () => {
       "gate:s4",
       "gate:s5",
       "gate:s6",
+      "gate:s7",
     ]);
 
     for (const name of declared) {
@@ -466,13 +470,99 @@ describe("the stage gates", () => {
     }
   });
 
+  it("adds S7's browser suite after S6's guards and before the audit", () => {
+    expect(gate("gate:s7").extends).toBe("gate:s6");
+
+    const s6 = resolve("gate:s6").names;
+    const s7 = resolve("gate:s7").names;
+
+    // S6 verbatim, then the one step S7 built. Twenty-two steps in all — the
+    // nineteen S5 already had (audit among them), the two S6 guards, and this one —
+    // which is the number CI pays for on every pull request. The ticket that asked
+    // for this said twenty; it had been counted before S6 added its two, and the
+    // guard is the place where the arithmetic is kept honest.
+    expect(s7.slice(0, -1)).toEqual([...s6.slice(0, -1), "web:e2e"]);
+    expect(s7.at(-1)).toBe("audit");
+    expect(s7).toHaveLength(s6.length + 1);
+    expect(s7).toHaveLength(22);
+    expect(resolve("gate:s7").requires).toEqual([]);
+
+    // After the guards and before the audit: the browser reads the artifact `build`
+    // wrote and the page the S5/S6 steps judged, and a dependency advisory is about
+    // the tree rather than about a suite.
+    expect(s7.indexOf("web:e2e")).toBeGreaterThan(s7.indexOf("web:a11y"));
+    expect(s7.indexOf("web:e2e")).toBeLessThan(s7.indexOf("audit"));
+  });
+
+  it("puts the browser suite's own assertion under web:e2e on the day it lands", () => {
+    // It has to build first: `vite preview` serves `apps/web/dist`, and a preview of
+    // yesterday's artifact is a test of a page nobody ships.
+    expect(scripts()["web:e2e"]).toContain("pnpm web:build");
+    expect(scripts()["web:e2e"]).toContain("playwright test");
+
+    const config = readText("apps/web/playwright.config.ts");
+
+    // One browser, the one that was installed: asking for three is asking CI to
+    // install three and asking a developer's first run to fail twice.
+    expect(config).toContain('testDir: "./e2e"');
+    expect(config).not.toContain('name: "firefox"');
+    expect(config).not.toContain('name: "webkit"');
+
+    // Two servers, and both of them are the point: the API over a fixture database,
+    // and the built page at the product's own mount. A suite with one server would be
+    // either a backend test or a page test wearing the other's name. Not reused from
+    // whatever is already listening, because "it passed against a server I started
+    // yesterday" is not a gate step.
+    expect(config).toContain("e2e/fixtures/serve.mjs");
+    expect(config).toContain("vite preview");
+    expect(config).toMatch(/reuseExistingServer: false/);
+
+    // Four cases, as the ticket counts them, and none of them skipped to make the
+    // gate green on the day it lands.
+    const specs = ["apps/web/e2e/read-face.spec.ts", "apps/web/e2e/live.spec.ts"];
+    const cases = specs.reduce((total, file) => total + (readText(file).match(/^test\("/gm) ?? []).length, 0);
+
+    expect(cases, "the browser suite must hold at least four cases").toBeGreaterThanOrEqual(4);
+    for (const file of specs) {
+      expect(readText(file), `${file} must not be skipped`).not.toMatch(/\b(?:test|describe)\.skip\(/);
+    }
+
+    // "No network" is two halves and both have to be there: the launch flag that
+    // leaves an external host unroutable, and the recorder that fails the case naming
+    // what was tried. Route-and-abort was the obvious guard and the wrong one — a
+    // routed request is paused, and a paused `text/event-stream` is exactly the failure
+    // this suite exists to catch.
+    expect(config).toContain("--host-resolver-rules");
+    const guard = readText("apps/web/e2e/support/env.ts");
+    expect(guard).toContain('context.on("request"');
+    expect(guard).toMatch(/toEqual\(\[\]\)/);
+  });
+
+  it("says the same thing in the documents a reader opens first", () => {
+    // The gate is named in four documents, and until this case existed, three of them
+    // were kept in step by whoever remembered. The failure this catches is the one that
+    // has already happened twice: a stage lands, CI moves, and a document still tells a
+    // reader that CI runs the gate of the stage before it.
+    const documents = ["AGENTS.md", "GLOSSARY.md", "README.md", "docs/runbook.md"];
+
+    for (const file of documents) {
+      const source = readText(file);
+
+      expect(source, `${file} must name the gate CI runs`).toContain("gate:s7");
+      // "CI runs gate:s5" and "CI runs gate:s6" are both the same stale sentence; any
+      // earlier step number within a few characters of the word CI is that sentence.
+      expect(source, `${file} must not claim CI runs an earlier gate`).not.toMatch(/CI[^。\n]{0,8}gate:s[0-6]\b/);
+    }
+  });
+
   it("is what CI runs, on both operating systems", () => {
-    expect(CI).toMatch(/run: pnpm gate:s6\b/);
-    expect(CI).not.toMatch(/run: pnpm gate:s6:live/);
-    // `gate:s6` contains every S5 step, so CI must not also run `gate:s5` (nor
-    // `gate:s4`): the second invocation would be the same steps paid for twice, and a
+    expect(CI).toMatch(/run: pnpm gate:s7\b/);
+    expect(CI).not.toMatch(/run: pnpm gate:s7:live/);
+    // `gate:s7` contains every S6 step, so CI must not also run `gate:s6` (nor any
+    // lower gate): the second invocation would be the same steps paid for twice, and a
     // green lower gate next to a red higher one would say the lower stage is fine when
     // the gate that matters disagrees.
+    expect(CI).not.toMatch(/run: pnpm gate:s6\b/);
     expect(CI).not.toMatch(/run: pnpm gate:s5\b/);
     expect(CI).not.toMatch(/run: pnpm gate:s4\b/);
     expect(CI).toContain("ubuntu-latest");
@@ -503,6 +593,7 @@ describe("the stage gates", () => {
       "web:unit",
       "web:xss",
       "web:a11y",
+      "web:e2e",
       "negative",
       "audit",
       "eval",

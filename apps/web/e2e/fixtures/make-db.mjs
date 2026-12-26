@@ -1,7 +1,7 @@
 /**
  * The fixture database `pnpm web:e2e` reads, built by the code that builds runs.
  *
- * **Two runs, both real, neither dialled.** A `q01` cassette is replayed by the
+ * **Three runs, all real, none dialled.** A `q01` cassette is replayed by the
  * production retrieval stack (the same rewriter, extractor, chunker, robots policy
  * and evidence store a live run uses), and the model is the scripted `LlmPort` —
  * the one `config.llm = "scripted"` selects in production (ADR-0015). The only
@@ -12,7 +12,8 @@
  *
  * The second run is created and left alone. Its log stops after `run.created`, so
  * the page that opens it has a run that is genuinely still moving: `resume.mjs`
- * appends the rest while the browser watches.
+ * appends the rest while the browser watches. The third is left alone too, and exists
+ * only so the case about a stream that never opens has a run nobody else resumes.
  *
  * Why not the CLI: `run start` builds a *live* world (a fixture search source replays
  * a cassette, but the page fetcher has no cassette behind it), so a CLI run over these

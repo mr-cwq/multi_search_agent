@@ -186,6 +186,18 @@
           "why": "every control named, headings nested without a skip, no positive tabindex, and an aria-controls that points at something"
         }
       ]
+    },
+    {
+      "gate": "gate:s7",
+      "extends": "gate:s6",
+      "steps": [
+        {
+          "name": "web:e2e",
+          "run": "pnpm web:e2e",
+          "insertBefore": "audit",
+          "why": "the built page loaded once in a real browser against a fixture database: list to report, a live timeline, a stream that never opens, and citations reached by keyboard"
+        }
+      ]
     }
   ]
 }

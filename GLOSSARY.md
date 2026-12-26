@@ -21,7 +21,7 @@ _Avoid_: Metrics row, Sample table, Telemetry dump
 _Avoid_: Phase, Milestone, Sprint
 
 **Gate**:
-一个 Stage 的出口，是一条命令，也是该 Stage 验收标准的唯一定义。闸门由 `scripts/gate-steps.json` 声明（`extends` 继承上一道、`insertBefore` 定插入位置、`requires` 声明必需的环境变量），`scripts/gate.mjs <gate>` 展开成按序步骤逐条执行。缺少 `requires` 里的变量时闸门在第一步之前以退出码 2 结束并指名缺什么——不跳过、不报绿。`gate:s1` 是无密钥的（eval 全靠 Cassette 回放），`gate:s2` 是 S1 再加 `run` 与 `report` 两步，`gate:s3` 是 S2 再加 `claims` 一步，`gate:s4` 是 S3 再加 `metrics`、`inspect`、`resilience`、`configswap`、`load`、`secrets` 六步（都在 `audit` 之前），`gate:s5` 是 S4 再加 `web:build`、`web:contract`、`web:unit` 三步（同样都在 `audit` 之前，且排在后端十六步之后）；`gate:s1:live` 与 `gate:s2:live` 需要 key 且走真网络，`gate:s3`、`gate:s4`、`gate:s5` 都没有 live 兄弟。
+一个 Stage 的出口，是一条命令，也是该 Stage 验收标准的唯一定义。闸门由 `scripts/gate-steps.json` 声明（`extends` 继承上一道、`insertBefore` 定插入位置、`requires` 声明必需的环境变量），`scripts/gate.mjs <gate>` 展开成按序步骤逐条执行。缺少 `requires` 里的变量时闸门在第一步之前以退出码 2 结束并指名缺什么——不跳过、不报绿。`gate:s1` 是无密钥的（eval 全靠 Cassette 回放），`gate:s2` 是 S1 再加 `run` 与 `report` 两步，`gate:s3` 是 S2 再加 `claims` 一步，`gate:s4` 是 S3 再加 `metrics`、`inspect`、`resilience`、`configswap`、`load`、`secrets` 六步（都在 `audit` 之前），`gate:s5` 是 S4 再加 `web:build`、`web:contract`、`web:unit` 三步（同样都在 `audit` 之前，且排在后端十六步之后），`gate:s6` 是 S5 再加 `web:xss`、`web:a11y` 两步，`gate:s7` 是 S6 再加 `web:e2e` 一步（真浏览器、夹具库、只连 `127.0.0.1`），二十二步；`gate:s1:live` 与 `gate:s2:live` 需要 key 且走真网络，`gate:s3` 起（含 `gate:s7`）都没有 live 兄弟。
 _Avoid_: Pipeline, Check, Script, Test suite
 
 **Live**:

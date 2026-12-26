@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * `pnpm gate:s0` / `gate:s1` / `gate:s1:live` / `gate:s2` / `gate:s2:live` /
- * `gate:s3` / `gate:s4` / `gate:s5` — the stage exit gates, and the only
- * definition of them.
+ * `gate:s3` / `gate:s4` / `gate:s5` / `gate:s6` / `gate:s7` — the stage exit gates,
+ * and the only definition of them.
  *
  * The steps live in `gate-steps.json`, one named gate per stage boundary, so a
  * guard test can hold this script, the package scripts it calls and the CI

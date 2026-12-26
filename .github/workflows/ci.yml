@@ -11,10 +11,14 @@ concurrency:
 
 env:
   NODE_VERSION: "22.23.0"
-  # One cache path for both operating systems: Playwright defaults to
-  # `~/.cache/ms-playwright` on Linux and `%LOCALAPPDATA%\ms-playwright` on Windows,
-  # and a cache whose path differs per runner is a cache nobody can key.
-  PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.pw-browsers
+  # One cache path for both operating systems, and deliberately outside the workspace.
+  # Playwright defaults to `~/.cache/ms-playwright` on Linux and
+  # `%LOCALAPPDATA%\ms-playwright` on Windows, and a cache whose path differs per runner
+  # is a cache nobody can key. Inside the workspace it was worse than that: a browser
+  # install is half a gigabyte of third-party JavaScript, and the first CI run after the
+  # e2e suite landed failed lint on it — `typescript-eslint`'s project service cannot
+  # parse a file that belongs to no tsconfig. The tree stays a tree.
+  PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pw-browsers
 
 # One job, both operating systems, one command. CI does not re-list the steps
 # the gate already declares — if it did, the two could disagree and the one
@@ -22,17 +26,18 @@ env:
 # scripts/gate-steps.json, and test/guards/gate.test.ts holds these two files to
 # each other.
 #
-# `gate:s6` is S0 through S6 in one command: it extends `gate:s5`, which extends
-# `gate:s4`, so every one of the sixteen backend steps and the three S5 web steps run
-# before the two S6 guards — the page has no markup sink, and its controls are named,
-# its headings nested, its `aria-controls` resolvable. That chain is what makes "the
-# page let a backend capability regress" a red build rather than a review note.
+# `gate:s7` is S0 through S7 in one command: it extends `gate:s6`, which extends
+# `gate:s5`, which extends `gate:s4`, so every one of the sixteen backend steps, the
+# three S5 web steps and the two S6 guards run before the browser suite — the built
+# page is loaded once against a fixture database, over a real HTTP server and a real
+# `EventSource`, with nothing outside `127.0.0.1` reachable. That chain is what makes
+# "the page let a backend capability regress" a red build rather than a review note.
 #
 # Not a live gate: those need a provider key and the open web, so they belong in
 # nightly.yml where a red run is a signal rather than a blocked pull request.
 jobs:
   gate:
-    name: gate:s6 (${{ matrix.os }})
+    name: gate:s7 (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -58,4 +63,4 @@ jobs:
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install chromium
         run: pnpm --filter @msa/web exec playwright install --with-deps chromium
-      - run: pnpm gate:s6
+      - run: pnpm gate:s7

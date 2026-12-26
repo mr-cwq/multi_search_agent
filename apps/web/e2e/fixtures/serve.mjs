@@ -18,7 +18,9 @@ const root = repoRoot();
 const port = process.env["E2E_API_PORT"] ?? "3100";
 
 const state = await buildFixture(root);
-process.stdout.write(`e2e fixture: ${state.reportRun} (report) and ${state.runningRun} (running)\n`);
+process.stdout.write(
+  `e2e fixture: ${state.reportRun} (report), ${state.runningRun} (running) and ${state.blockedRun} (untouched)\n`,
+);
 
 const child = spawn(process.execPath, [join(root, "apps", "api", "dist", "index.js")], {
   stdio: "inherit",

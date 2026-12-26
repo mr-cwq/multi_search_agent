@@ -147,13 +147,17 @@ observability  指标折叠、日志、遥测
 | `pnpm negative` | 那些守卫自己还会变红吗（含对非法 import 真跑 `eslint` 与 `tsc -b`） |
 | `pnpm test:secrets` | 树里和 `dist/` 里有没有密钥形态的字符串 |
 | `pnpm web:build` `web:contract` `web:unit` | 页面的引用是否只在 `/ui/assets/` 且无内联 / 页面的第二入口是不是同一批对象 / DOM 下的三张视图 |
+| `pnpm web:xss` `web:a11y` | 攻击样本进来后 DOM 里是不是只剩白名单节点 / 每个控件有没有名字、标题有没有跳级、`aria-controls` 指不指得到东西 |
+| `pnpm web:e2e` | 真浏览器里加载一次：列表→详情→报告、时间线自己长到终态、流打不开的横幅、键盘可达（零外网、零真模型） |
 
 闸门是阶段出口，也是该阶段验收标准的**唯一**定义——声明在 `scripts/gate-steps.json`，`scripts/gate.mjs` 展开执行，CI 与 nightly 只调闸门、不重列步骤（`test/guards/gate.test.ts` 盯着三处不漂移）：
 
 ```sh
 pnpm gate:s4          # 十六步：lint typecheck build test negative eval run report claims
                       #        metrics inspect resilience configswap load secrets audit
-pnpm gate:s5          # 十九步：上面十六步 + web:build web:contract web:unit（CI 跑这一条）
+pnpm gate:s5          # 十九步：上面十六步 + web:build web:contract web:unit
+pnpm gate:s6          # 二十一步：再 + web:xss web:a11y
+pnpm gate:s7          # 二十二步：再 + web:e2e（CI 跑这一条）
 pnpm gate:s1:live     # 需要 MSA_API_KEY，走真网络
 pnpm gate:s2:live     # 需要两个 key，真模型真网络
 ```

@@ -90,6 +90,11 @@ export default tseslint.config(
       // suite reads. A type-aware config cannot parse a file that belongs to no tsconfig
       // project, so they are linted by nobody and proved by `pnpm web:e2e`.
       "apps/web/e2e/fixtures/*.mjs",
+      // A Playwright browser install is ~500 MB of third-party JavaScript. CI keeps
+      // it outside the workspace (`runner.temp`), but the path is an environment
+      // variable, so a developer who points it in-tree must not discover that by way
+      // of a lint failure about a file that belongs to no tsconfig project.
+      ".pw-browsers/**",
       "scripts/**",
     ],
   },
