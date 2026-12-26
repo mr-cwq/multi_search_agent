@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 import { describe, expect, it } from "vitest";
 
-import type { RunFrame } from "@msa/core";
+import type { RunFrame, RunFrameEvent } from "@msa/core";
 
 import { sseBytes, streamFrames } from "../src/sse.js";
 import type { SseSink } from "../src/sse.js";
@@ -15,10 +15,9 @@ import type { SseSink } from "../src/sse.js";
  * makes once.
  */
 
-const EVENT: RunFrame = {
+const EVENT: RunFrameEvent = {
   kind: "event",
   seq: 7,
-  type: "run.status",
   data: '{"type":"run.status","status":"succeeded"}',
 };
 
@@ -78,10 +77,11 @@ function framesThenFail(frame: RunFrame, error: Error): AsyncIterable<RunFrame> 
 }
 
 describe("a frame on the wire", () => {
-  it("carries its seq as the id, its payload type as the event, and the payload as data", () => {
-    expect(sseBytes(EVENT)).toBe(
-      'id: 7\nevent: run.status\ndata: {"type":"run.status","status":"succeeded"}\n\n',
-    );
+  it("carries its seq as the id and the whole event as data, and names no event", () => {
+    // No `event:` line: an unnamed frame is the only kind `EventSource` delivers to a
+    // `message` listener, which is the one the page registers.
+    expect(sseBytes(EVENT)).toBe('id: 7\ndata: {"type":"run.status","status":"succeeded"}\n\n');
+    expect(sseBytes(EVENT).includes("event: ")).toBe(false);
   });
 
   it("says nothing but that it is still there", () => {

@@ -10,11 +10,18 @@ import type { RunFrame, RunFrameEvent, RunFrameHeartbeat } from "@msa/core";
  * the log's order by construction (ADR-0008). An error frame has no bytes: there
  * is no polite way to say "the store went away" inside the event format, so
  * {@link streamFrames} destroys the connection instead of encoding it.
+ *
+ * A frame is deliberately **unnamed**: no `event:` line. A named frame is delivered
+ * only to a listener registered for that exact name, and the page listens for
+ * `message` — which is what an `EventSource` fires for a frame that carries just
+ * `data:`. The alternative, registering one listener per event type in the page, is a
+ * list that every future type must remember to extend; the type already travels inside
+ * the envelope, and the client's schema is what reads it.
  */
 export function sseBytes(frame: RunFrameEvent | RunFrameHeartbeat): string {
   return frame.kind === "heartbeat"
     ? ": heartbeat\n\n"
-    : `id: ${String(frame.seq)}\nevent: ${frame.type}\ndata: ${frame.data}\n\n`;
+    : `id: ${String(frame.seq)}\ndata: ${frame.data}\n\n`;
 }
 
 export const SSE_HEADERS: Readonly<Record<string, string>> = {

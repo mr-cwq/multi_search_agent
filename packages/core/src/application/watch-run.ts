@@ -33,8 +33,6 @@ export interface RunFrameEvent {
   readonly kind: "event";
   /** The `id:` of the frame, and the cursor a reconnecting client sends back. */
   readonly seq: number;
-  /** The `event:` of the frame: the payload's own type, for a client that only switches on it. */
-  readonly type: RunEventPayload["type"];
   /**
    * The `data:` of the frame: the **whole** event, canonically encoded.
    *
@@ -44,6 +42,14 @@ export interface RunFrameEvent {
    * measured is worse than a page that prints no time. The envelope also makes the
    * stream and `GET /runs/:id` speak the same shape, so a client validates a frame
    * and a list of events with one schema.
+   *
+   * The frame carries no `type` of its own, and the wire writes no `event:` line.
+   * That is a decision with a bug behind it: frames named `event: run.created` reach
+   * only listeners registered for that exact name, and a browser client listening for
+   * `message` — the one an `EventSource` always fires for unnamed frames — receives
+   * nothing at all. The type is already inside the envelope, where the schema reads
+   * it, so naming the frame would be a second copy of one fact and a listener that
+   * every new event type must remember to register.
    */
   readonly data: string;
 }
@@ -100,9 +106,7 @@ function terminalIn(payload: RunEventPayload): boolean {
 function frameOf(event: RunEvent): Result<RunFrameEvent, AppError> {
   const data = canonicalJson(event);
 
-  return data.ok
-    ? ok({ kind: "event", seq: event.seq, type: event.payload.type, data: data.value })
-    : data;
+  return data.ok ? ok({ kind: "event", seq: event.seq, data: data.value }) : data;
 }
 
 function broken(error: AppError): RunFrameError {

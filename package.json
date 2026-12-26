@@ -17,6 +17,7 @@
     "web:xss": "vitest run --config apps/web/vitest.config.ts test/xss.test.tsx",
     "web:a11y": "vitest run --config apps/web/vitest.config.ts test/a11y.test.tsx",
     "dev:web": "pnpm --filter @msa/web dev",
+    "web:e2e": "pnpm web:build && pnpm --filter @msa/web exec playwright test",
     "test": "vitest run --exclude \"test/guards/**\"",
     "test:coverage": "vitest run --exclude \"test/guards/**\" --coverage",
     "test:eval": "vitest run --config vitest.eval.config.ts",

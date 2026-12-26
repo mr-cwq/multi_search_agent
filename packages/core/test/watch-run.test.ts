@@ -80,7 +80,9 @@ describe("watching a run", () => {
     expect(frames.every((frame) => frame.kind === "event")).toBe(true);
     const first = frames[0];
     assert.ok(first?.kind === "event");
-    expect(first.type).toBe("run.created");
+    // A frame is `seq` and `data`, nothing else: it carries no `type` of its own, because
+    // the wire writes no `event:` line (a named frame never reaches a `message` listener).
+    expect(Object.keys(first).toSorted()).toEqual(["data", "kind", "seq"]);
     // The frame's `data` is the whole event, envelope and payload both: a client
     // needs `at` to print the line, and cannot invent one it was not sent.
     expect(JSON.parse(first.data)).toMatchObject({
@@ -100,7 +102,6 @@ describe("watching a run", () => {
     expect(frames).toHaveLength(3);
     const last = frames.at(-1);
     assert.ok(last?.kind === "event");
-    expect(last.type).toBe("run.status");
     expect(JSON.parse(last.data)).toMatchObject({
       seq: 3,
       payload: { type: "run.status", status: "succeeded" },

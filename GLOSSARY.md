@@ -79,7 +79,7 @@ _Avoid_: Keepalive, Ping, Lease
 _Avoid_: Step id, Cache key, Fingerprint
 
 **Event Stream**:
-一次 Run 的日志以 SSE 形式对外读出的流：每一帧的 `id` 就是事件的 `seq`，因此「流顺序 = 落库顺序」是定义而不是巧合，`Last-Event-ID` 即「从这里接着读」，重连既不会重放也不会漏。终态那一帧照常发出、发完就关流——客户端不该从沉默里推断结局。沉默时每 15 秒一条 `: heartbeat` 注释行；客户端不读就断开，不排队。
+一次 Run 的日志以 SSE 形式对外读出的流：每一帧的 `id` 就是事件的 `seq`，因此「流顺序 = 落库顺序」是定义而不是巧合，`Last-Event-ID` 即「从这里接着读」，重连既不会重放也不会漏。终态那一帧照常发出、发完就关流——客户端不该从沉默里推断结局。沉默时每 15 秒一条 `: heartbeat` 注释行；客户端不读就断开，不排队。帧**不写 `event:` 行**：浏览器的 `EventSource` 只对无名帧（纯 `data:`）触发 `message`，具名帧只会送到为该名字注册的监听器——页面的监听器就是 `message`，所以具名帧等于一帧也收不到（S7-05 的 e2e 实测到的正是这个）。事件的 `type` 本来就在信封里、由 schema 解析，再多一份 `event:` 只多出一个「新类型要记得注册」的坑。
 _Avoid_: Feed, Tail, Live log, Watch endpoint
 
 **Usage**:

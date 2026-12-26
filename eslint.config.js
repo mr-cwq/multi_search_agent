@@ -85,6 +85,11 @@ export default tseslint.config(
       "coverage/**",
       "eslint.config.js",
       "run/support/run-child.mjs",
+      // The e2e fixture scripts are JavaScript for the same reason: nothing transpiles
+      // them — Playwright spawns `node` on them, and `serve.mjs` builds the database the
+      // suite reads. A type-aware config cannot parse a file that belongs to no tsconfig
+      // project, so they are linted by nobody and proved by `pnpm web:e2e`.
+      "apps/web/e2e/fixtures/*.mjs",
       "scripts/**",
     ],
   },
@@ -127,7 +132,7 @@ export default tseslint.config(
   },
   {
     // The one entry web is allowed: the browser sub-export (ADR-0025).
-    files: ["apps/web/src/**/*.{ts,tsx}", "apps/web/test/**/*.{ts,tsx}"],
+    files: ["apps/web/src/**/*.{ts,tsx}", "apps/web/test/**/*.{ts,tsx}", "apps/web/e2e/**/*.ts"],
     rules: {
       "no-restricted-imports": [
         "error",
@@ -141,6 +146,27 @@ export default tseslint.config(
                 "**/packages/core/dist/**",
               ],
               message: "the web face reads contracts through @msa/core/browser",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    // The e2e cases judge the page from a browser: a URL, a click, a frame. Reaching
+    // into `src` would replace that with a helper call, and the suite would then be
+    // asserting on the code under test's own internals — the one thing a smoke test
+    // may not do. The fixture scripts are `.mjs` and belong to no tsconfig project, so
+    // they are outside this rule; `test/guards/package-contract.test.ts` reads them.
+    files: ["apps/web/e2e/**/*.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/src/**"],
+              message: "an e2e case reads the page through the browser, not through src",
             },
           ],
         },

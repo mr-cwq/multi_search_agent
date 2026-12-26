@@ -110,7 +110,7 @@ const ALLOWED: Record<string, string[]> = {
   // `exports`, so `vite build` needs `packages/core/dist` to exist, and pnpm only
   // orders `-r run build` by a declared edge. Without it the two build in parallel and
   // the web fails on a clean checkout.
-  "apps/web/package.json": ["@msa/core", "@testing-library/dom", "@testing-library/react", "@types/react", "@types/react-dom", "@vitejs/plugin-react", "happy-dom", "react", "react-dom", "vite", "zod"],
+  "apps/web/package.json": ["@msa/core", "@playwright/test", "@testing-library/dom", "@testing-library/react", "@types/react", "@types/react-dom", "@vitejs/plugin-react", "happy-dom", "react", "react-dom", "vite", "zod"],
   "packages/core/package.json": ["@mozilla/readability", "@opentelemetry/api", "@opentelemetry/context-async-hooks", "@opentelemetry/resources", "@opentelemetry/sdk-trace-base", "@opentelemetry/sdk-trace-node", "@types/better-sqlite3", "better-sqlite3", "jsonc-parser", "linkedom", "pino", "robots-parser", "undici", "zod"],
 };
 

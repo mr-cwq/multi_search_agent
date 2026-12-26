@@ -64,9 +64,19 @@ function harness(duringSleep: (ordinal: number) => void = () => undefined): Harn
 
 interface Frame {
   readonly id: string | undefined;
+  /** `event:` is expected to be absent on every frame — see `sseBytes`. */
   readonly event: string | undefined;
   readonly data: string | undefined;
   readonly comment: string | undefined;
+}
+
+/**
+ * The event's own type, read from the envelope — where it lives on the wire now that
+ * frames are unnamed. A frame that does not parse fails the case rather than being
+ * skipped: every non-comment frame here is expected to be one event.
+ */
+function typeOf(frame: Frame): string {
+  return (JSON.parse(frame.data ?? "null") as { payload: { type: string } }).payload.type;
 }
 
 function parseFrames(body: string): Frame[] {
@@ -119,7 +129,10 @@ describe("GET /runs/:id/events", () => {
 
     const frames = parseFrames(response.body);
     expect(frames.map((frame) => frame.id)).toEqual(["1", "2", "3"]);
-    expect(frames.map((frame) => frame.event)).toEqual(["run.created", "run.status", "run.status"]);
+    // Unnamed frames: the page listens for `message`, and a named frame would never
+    // reach it. The type travels in the envelope instead, one copy of one fact.
+    expect(frames.map((frame) => frame.event)).toEqual([undefined, undefined, undefined]);
+    expect(frames.map(typeOf)).toEqual(["run.created", "run.status", "run.status"]);
     // `data:` carries the whole event, not just the payload: the page's timeline
     // prints `at`, and it can only print a time it was actually sent.
     expect(JSON.parse(frames[2]?.data ?? "null")).toMatchObject({
@@ -156,7 +169,10 @@ describe("GET /runs/:id/events", () => {
     const frames = parseFrames((await stream(wired)).body);
 
     expect(frames.map((frame) => frame.id)).toEqual(["1", "2", "3"]);
-    expect(frames.map((frame) => frame.event)).toEqual(["run.created", "run.status", "run.status"]);
+    // Unnamed frames: the page listens for `message`, and a named frame would never
+    // reach it. The type travels in the envelope instead, one copy of one fact.
+    expect(frames.map((frame) => frame.event)).toEqual([undefined, undefined, undefined]);
+    expect(frames.map(typeOf)).toEqual(["run.created", "run.status", "run.status"]);
   });
 
   it("keeps a comment line every heartbeat window while it waits", async () => {
@@ -177,7 +193,7 @@ describe("GET /runs/:id/events", () => {
 
     // Four polls of 250 ms make one 1000 ms window, so the beat lands between the
     // creation frame and the outcome.
-    expect(frames.map((frame) => frame.comment ?? frame.event)).toEqual([
+    expect(frames.map((frame) => frame.comment ?? typeOf(frame))).toEqual([
       "run.created",
       "heartbeat",
       "run.status",
