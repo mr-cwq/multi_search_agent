@@ -555,6 +555,28 @@ describe("the stage gates", () => {
     }
   });
 
+  it("keeps the browser install out of the workspace, and out of a workflow-level env", () => {
+    // Two failures, both already paid for once. Inside the workspace, a Playwright
+    // install is half a gigabyte of third-party JavaScript that `typescript-eslint`
+    // cannot parse, and both OS went red at `lint` on the run after #86 for exactly
+    // that. In a workflow-level or job-level `env:`, `runner` is not an available
+    // context, so GitHub rejects the file without running a single step — a failed run
+    // with zero jobs and nothing in the API to read.
+    const lines = CI.split("\n").filter((line) => line.includes("PLAYWRIGHT_BROWSERS_PATH"));
+
+    expect(lines.length, "one step per place that needs the path").toBeGreaterThanOrEqual(2);
+    for (const line of lines) {
+      expect(line, "the browser path may only be set on a step").toMatch(/^ {8,}PLAYWRIGHT_BROWSERS_PATH:/);
+    }
+
+    expect(CI).toContain("${{ runner.temp }}/pw-browsers");
+    expect(CI, "the install must not live in the workspace").not.toContain("github.workspace");
+    // Three spellings of one path — the cache's `path` and the two steps' `env` — and a
+    // cache keyed against a path the install never wrote is a cache that misses every
+    // time. Pinned to the identical expression so a fourth spelling cannot appear.
+    expect((CI.match(/\${{ runner\.temp }}\/pw-browsers/g) ?? []).length).toBe(3);
+  });
+
   it("is what CI runs, on both operating systems", () => {
     expect(CI).toMatch(/run: pnpm gate:s7\b/);
     expect(CI).not.toMatch(/run: pnpm gate:s7:live/);

@@ -11,14 +11,6 @@ concurrency:
 
 env:
   NODE_VERSION: "22.23.0"
-  # One cache path for both operating systems, and deliberately outside the workspace.
-  # Playwright defaults to `~/.cache/ms-playwright` on Linux and
-  # `%LOCALAPPDATA%\ms-playwright` on Windows, and a cache whose path differs per runner
-  # is a cache nobody can key. Inside the workspace it was worse than that: a browser
-  # install is half a gigabyte of third-party JavaScript, and the first CI run after the
-  # e2e suite landed failed lint on it — `typescript-eslint`'s project service cannot
-  # parse a file that belongs to no tsconfig. The tree stays a tree.
-  PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pw-browsers
 
 # One job, both operating systems, one command. CI does not re-list the steps
 # the gate already declares — if it did, the two could disagree and the one
@@ -35,6 +27,12 @@ env:
 #
 # Not a live gate: those need a provider key and the open web, so they belong in
 # nightly.yml where a red run is a signal rather than a blocked pull request.
+#
+# The Playwright browser path is written out on the three steps that need it, rather
+# than in an `env:` block, because `runner` is not an available context in a
+# workflow-level or job-level `env:`. Naming it there does not fail the step: GitHub
+# rejects the whole file, logs a failed run with zero jobs, and the API has no message
+# to read. Eight spaces is the difference between a gate and a silent nothing.
 jobs:
   gate:
     name: gate:s7 (${{ matrix.os }})
@@ -52,15 +50,23 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The browser the e2e suite drives. Keyed by the lockfile because that is what
-      # pins the Playwright version, and Playwright's browser builds follow its
-      # version: a cache keyed by anything else would either re-download what it
-      # already had or reuse a browser the installed client cannot drive.
+      # The browser the e2e suite drives, outside the workspace: a browser install is
+      # half a gigabyte of third-party JavaScript, and the run that followed #86 failed
+      # `lint` on both OS because `typescript-eslint`'s project service cannot parse a
+      # file that belongs to no tsconfig. One path for both operating systems, because
+      # Playwright defaults to `~/.cache/ms-playwright` on Linux and
+      # `%LOCALAPPDATA%\ms-playwright` on Windows, and a cache whose path differs per
+      # runner is a cache nobody can key. Keyed by the lockfile because that is what
+      # pins the Playwright version and a browser build follows its version.
       - name: Cache Playwright browsers
         uses: actions/cache@v4
         with:
-          path: ${{ env.PLAYWRIGHT_BROWSERS_PATH }}
+          path: ${{ runner.temp }}/pw-browsers
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install chromium
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pw-browsers
         run: pnpm --filter @msa/web exec playwright install --with-deps chromium
       - run: pnpm gate:s7
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/pw-browsers
